@@ -2,32 +2,26 @@ package com.gaadiadda.college.gatekeeper.ble
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.util.UUID
 
-enum class ReaderConnectionState {
-    DISCONNECTED,
-    CONNECTING,
-    CONNECTED,
-    ERROR,
-}
+enum class ReaderConnectionState { DISCONNECTED, CONNECTING, CONNECTED, ERROR }
 
 data class ReaderStatus(
     val state: ReaderConnectionState = ReaderConnectionState.DISCONNECTED,
@@ -35,149 +29,127 @@ data class ReaderStatus(
     val deviceName: String = "HC-05",
 )
 
-/**
- * Classic Bluetooth SPP client for ESP8266 + RC522 + HC-05 reader.
- * Receives newline-terminated ASCII hex UID lines (e.g. "DEC165C0\r\n").
- * Keeps raw UID transient in memory only — never logs or persists it.
- */
+/** Socket ownership, status and scan delivery stay on Main. Blocking RFCOMM operations run on IO. */
 class Hc05SppClient(private val context: Context) {
     private val _status = MutableStateFlow(ReaderStatus())
     val status: StateFlow<ReaderStatus> = _status.asStateFlow()
-
-    private val _scannedUids = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val scannedUids: SharedFlow<String> = _scannedUids.asSharedFlow()
-
     private var socket: BluetoothSocket? = null
-    private var lastUid: String? = null
-    private var lastScanMs: Long = 0L
 
-    fun hasBluetoothPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    fun hasBluetoothPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
-                PackageManager.PERMISSION_GRANTED
-        } else {
-            true
+            PackageManager.PERMISSION_GRANTED
+
+    @SuppressLint("MissingPermission")
+    suspend fun connectAndListen(onScan: (String) -> Unit) {
+        if (!hasBluetoothPermission()) {
+            _status.value = ReaderStatus(ReaderConnectionState.ERROR, "Allow Nearby devices and press Connect.")
+            return
+        }
+        _status.value = ReaderStatus(ReaderConnectionState.CONNECTING, "Opening Bluetooth serial connection…")
+        var active: BluetoothSocket? = null
+        try {
+            val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+            if (adapter == null || !adapter.isEnabled) {
+                _status.value = ReaderStatus(message = "Turn on Bluetooth and press Connect.")
+                return
+            }
+            val paired = adapter.bondedDevices.singleOrNull { it.name.equals("HC-05", ignoreCase = true) }
+            if (paired == null) {
+                _status.value = ReaderStatus(message = "Pair exactly one HC-05 in Bluetooth settings.")
+                return
+            }
+
+            val connection = paired.createRfcommSocketToServiceRecord(SPP_UUID)
+            active = connection
+            socket = connection
+            withContext(Dispatchers.IO) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) ==
+                    PackageManager.PERMISSION_GRANTED
+                ) adapter.cancelDiscovery()
+                connection.connect()
+            }
+            listen(connection, onScan)
+            _status.value = ReaderStatus(message = "Reader disconnected. Press Connect.")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (socket === active) {
+                _status.value = ReaderStatus(ReaderConnectionState.ERROR, "Check reader power and pairing, then reconnect.")
+            }
+        } finally {
+            if (socket === active) socket = null
+            runCatching { active?.close() }
         }
     }
 
-    @SuppressLint("MissingPermission")
-    suspend fun connectAndListen(targetDeviceName: String = "HC-05") = withContext(Dispatchers.IO) {
-        if (!hasBluetoothPermission()) {
-            _status.value = ReaderStatus(
-                ReaderConnectionState.ERROR,
-                "Bluetooth permission required — grant Nearby devices permission.",
-                targetDeviceName,
-            )
-            return@withContext
+    private suspend fun listen(connection: BluetoothSocket, onScan: (String) -> Unit) = coroutineScope {
+        val input = connection.inputStream
+        val buffer = ByteArray(256)
+        val frames = Hc05Frames()
+        var lastUid: String? = null
+        var cooldown: Job? = null
+        var partialTimeout: Job? = null
+        var scans = 0
+        fun connected(message: String) {
+            _status.value = ReaderStatus(ReaderConnectionState.CONNECTED, message)
         }
-
-        val adapter: BluetoothAdapter? =
-            context.getSystemService(BluetoothManager::class.java)?.adapter
-        if (adapter == null || !adapter.isEnabled) {
-            _status.value = ReaderStatus(
-                ReaderConnectionState.DISCONNECTED,
-                "Turn on Bluetooth to connect to $targetDeviceName.",
-                targetDeviceName,
-            )
-            return@withContext
+        connected("Waiting for data. Tap a card on the reader.")
+        val waitingHint = launch {
+            delay(10_000)
+            connected("No data yet. If you tapped a card, check the reader’s serial output and 9600 baud.")
         }
-
-        val paired = adapter.bondedDevices.firstOrNull {
-            it.name.equals(targetDeviceName, ignoreCase = true)
-        }
-        if (paired == null) {
-            _status.value = ReaderStatus(
-                ReaderConnectionState.DISCONNECTED,
-                "Pair $targetDeviceName in Android Bluetooth Settings first (PIN 1234/0000).",
-                targetDeviceName,
-            )
-            return@withContext
-        }
-
-        disconnect()
-        _status.value = ReaderStatus(
-            ReaderConnectionState.CONNECTING,
-            "Connecting to $targetDeviceName...",
-            paired.name ?: targetDeviceName,
-        )
-
-        var rfcommSocket: BluetoothSocket? = null
         try {
-            rfcommSocket = paired.createRfcommSocketToServiceRecord(SPP_UUID)
-            adapter.cancelDiscovery()
-            rfcommSocket.connect()
-            socket = rfcommSocket
-            _status.value = ReaderStatus(
-                ReaderConnectionState.CONNECTED,
-                "Connected to ${paired.name ?: targetDeviceName}",
-                paired.name ?: targetDeviceName,
-            )
-
-            val reader = BufferedReader(InputStreamReader(rfcommSocket.inputStream, Charsets.UTF_8))
-            while (isActive && rfcommSocket.isConnected) {
-                val rawLine = reader.readLine() ?: break
-                val normalized = normalizeUidLine(rawLine) ?: continue
-                val now = System.currentTimeMillis()
-                // Match ESP8266 1.5s dedupe window so held cards don't spam server lookups.
-                if (normalized == lastUid && (now - lastScanMs) < DEDUPE_MS) {
-                    continue
+            while (isActive && socket === connection) {
+                val count = withContext(Dispatchers.IO) { input.read(buffer) }
+                if (count < 0) break
+                waitingHint.cancel()
+                partialTimeout?.cancel()
+                frames.feed(buffer, count) { uid ->
+                    when {
+                        uid == null -> connected("Unreadable data. Check hex format and 9600 baud.")
+                        uid == lastUid -> connected("Repeat ignored. Remove the card, wait 2 seconds and tap again.")
+                        else -> {
+                            cooldown?.cancel()
+                            lastUid = uid
+                            cooldown = launch {
+                                delay(DEDUPE_MS)
+                                lastUid = null
+                            }
+                            scans++
+                            connected("Cards read: $scans")
+                            onScan(uid)
+                        }
+                    }
                 }
-                lastUid = normalized
-                lastScanMs = now
-                _scannedUids.tryEmit(normalized)
+                buffer.fill(0)
+                if (frames.incomplete) {
+                    connected("Receiving data. Waiting for a line ending (CR or LF).")
+                    partialTimeout = launch {
+                        delay(2_000)
+                        frames.discardPartial()
+                        connected("Incomplete data. Reconnect and tap again.")
+                    }
+                }
             }
-
-            if (_status.value.state == ReaderConnectionState.CONNECTED) {
-                _status.value = ReaderStatus(
-                    ReaderConnectionState.DISCONNECTED,
-                    "Reader disconnected — tap Reconnect.",
-                    targetDeviceName,
-                )
-            }
-        } catch (e: Exception) {
-            _status.value = ReaderStatus(
-                ReaderConnectionState.ERROR,
-                "Connection lost: ${e.message ?: "unable to reach $targetDeviceName"}",
-                targetDeviceName,
-            )
         } finally {
-            try {
-                rfcommSocket?.close()
-            } catch (_: Exception) {
-            }
-            if (socket === rfcommSocket) {
-                socket = null
-            }
+            waitingHint.cancel()
+            partialTimeout?.cancel()
+            cooldown?.cancel()
         }
     }
 
     fun disconnect() {
-        try {
-            socket?.close()
-        } catch (_: Exception) {
-        }
+        val previous = socket
         socket = null
-        _status.value = ReaderStatus(
-            ReaderConnectionState.DISCONNECTED,
-            "Reader disconnected",
-            _status.value.deviceName,
-        )
+        runCatching { previous?.close() }
+        _status.value = ReaderStatus()
     }
 
     companion object {
         val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
         const val DEDUPE_MS = 1500L
-
-        /**
-         * Validates and normalizes plain-text ASCII hex UID from HC-05 (e.g. "DEC165C0\r\n").
-         * Preserves leading zero bytes. Returns null for empty/malformed lines.
-         */
-        fun normalizeUidLine(line: String?): String? {
-            if (line == null) return null
-            val cleaned = line.trim().replace(" ", "").replace(":", "").replace("-", "").uppercase()
-            if (cleaned.length < 2 || cleaned.length > 20 || cleaned.length % 2 != 0) return null
-            if (!cleaned.all { it in '0'..'9' || it in 'A'..'F' }) return null
-            return cleaned
-        }
+        fun normalizeUidLine(line: String?): String? = Hc05Frames.normalize(line)
     }
 }

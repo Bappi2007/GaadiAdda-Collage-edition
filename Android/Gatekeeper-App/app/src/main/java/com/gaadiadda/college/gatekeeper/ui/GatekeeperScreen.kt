@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -26,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -64,13 +67,32 @@ data class GatekeeperScreenModel(
     val eligibleVehicles: List<EligibleVehicle> = emptyList(),
     val selectedVehicle: EligibleVehicle? = null,
     // Link mode data
+    val studentNumberInput: String = "",
     val linkStudent: StudentLookup? = null,
     val linkCardUidPending: Boolean = false,
     // Decision result
     val decisionLabel: String? = null,
     val reasonCode: String? = null,
     val lastPlateDisplay: String? = null,
-)
+) {
+    fun editStudentNumber(value: String) = copy(
+        studentNumberInput = value,
+        linkStudent = null,
+        linkCardUidPending = false,
+        errorBanner = null,
+    )
+
+    val canLink: Boolean
+        get() = linkStudent?.let {
+            !it.cardLinked && it.status in setOf("ACTIVE", "PENDING_VERIFICATION") &&
+                it.studentNumber.equals(studentNumberInput.trim(), ignoreCase = true)
+        } == true
+
+    val awaitingScan: Boolean
+        get() = !busy && !linkCardUidPending &&
+            uiState in setOf(GateUiState.IDLE, GateUiState.ERROR) &&
+            (mode != GateMode.LINK || canLink)
+}
 
 @Composable
 fun GatekeeperLoginScreen(
@@ -87,6 +109,8 @@ fun GatekeeperLoginScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(LightGrey)
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.Center,
     ) {
@@ -161,6 +185,7 @@ fun GatekeeperDashboardScreen(
     model: GatekeeperScreenModel,
     onModeSelected: (GateMode) -> Unit,
     onConnectReader: () -> Unit,
+    onStudentNumberChanged: (String) -> Unit,
     onSearchStudentForLink: (String) -> Unit,
     onSelectVehicle: (EligibleVehicle) -> Unit,
     onConfirmPhysicalPlate: () -> Unit,
@@ -168,12 +193,13 @@ fun GatekeeperDashboardScreen(
     onResetNextScan: () -> Unit,
     onLogout: () -> Unit,
 ) {
-    var studentNumberInput by remember { mutableStateOf("") }
+    val focus = LocalFocusManager.current
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(LightGrey)
+            .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -183,7 +209,7 @@ fun GatekeeperDashboardScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "GaadiAdda Gatekeeper",
                     style = MaterialTheme.typography.titleLarge,
@@ -196,17 +222,17 @@ fun GatekeeperDashboardScreen(
                     color = Navy,
                 )
             }
-            TextButton(onClick = onLogout) {
+            TextButton(onClick = onLogout, enabled = !model.busy) {
                 Text("Sign Out", color = Navy, fontWeight = FontWeight.Bold)
             }
         }
 
         // Live HC-05 Reader Connection Indicator
         val (connBg, connFg, connLabel) = when (model.readerStatus.state) {
-            ReaderConnectionState.CONNECTED -> Triple(SuccessBg, SuccessGreen, "● READER CONNECTED (${model.readerStatus.deviceName})")
-            ReaderConnectionState.CONNECTING -> Triple(WarningBg, WarningAmber, "◐ CONNECTING TO ${model.readerStatus.deviceName}...")
-            ReaderConnectionState.ERROR -> Triple(ErrorBg, ErrorRed, "✕ READER ERROR")
-            ReaderConnectionState.DISCONNECTED -> Triple(ErrorBg, ErrorRed, "○ READER DISCONNECTED")
+            ReaderConnectionState.CONNECTED -> Triple(SuccessBg, SuccessGreen, "● HC-05 connected")
+            ReaderConnectionState.CONNECTING -> Triple(WarningBg, WarningAmber, "◐ Connecting to HC-05…")
+            ReaderConnectionState.ERROR -> Triple(ErrorBg, ErrorRed, "✕ HC-05 error")
+            ReaderConnectionState.DISCONNECTED -> Triple(ErrorBg, ErrorRed, "○ HC-05 disconnected")
         }
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -221,12 +247,14 @@ fun GatekeeperDashboardScreen(
                     Text(connLabel, color = connFg, fontWeight = FontWeight.ExtraBold)
                     Text(model.readerStatus.message, color = Navy, style = MaterialTheme.typography.bodySmall)
                 }
-                if (model.readerStatus.state != ReaderConnectionState.CONNECTED) {
+                if (model.readerStatus.state != ReaderConnectionState.CONNECTING) {
                     Button(
                         onClick = onConnectReader,
+                        enabled = !model.busy,
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Navy, contentColor = Color.White),
                     ) {
-                        Text("Connect")
+                        Text(if (model.readerStatus.state == ReaderConnectionState.CONNECTED) "Reconnect" else "Connect")
                     }
                 }
             }
@@ -254,7 +282,9 @@ fun GatekeeperDashboardScreen(
             listOf(GateMode.ENTRY, GateMode.EXIT, GateMode.LINK).forEach { m ->
                 val selected = model.mode == m
                 Button(
-                    onClick = { onModeSelected(m) },
+                    onClick = { focus.clearFocus(); onModeSelected(m) },
+                    enabled = !model.busy,
+                    contentPadding = PaddingValues(horizontal = 4.dp),
                     modifier = Modifier.weight(1f).height(48.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (selected) Orange else Navy,
@@ -272,30 +302,41 @@ fun GatekeeperDashboardScreen(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Link RFID Card to Student", fontWeight = FontWeight.Bold, color = Navy)
                     OutlinedTextField(
-                        value = studentNumberInput,
-                        onValueChange = { studentNumberInput = it },
+                        value = model.studentNumberInput,
+                        onValueChange = onStudentNumberChanged,
+                        enabled = !model.busy,
                         label = { Text("Exact Student ID") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Button(
-                        onClick = { onSearchStudentForLink(studentNumberInput.trim()) },
-                        enabled = !model.busy && studentNumberInput.isNotBlank(),
+                        onClick = {
+                            focus.clearFocus()
+                            onSearchStudentForLink(model.studentNumberInput.trim())
+                        },
+                        enabled = !model.busy && model.studentNumberInput.isNotBlank(),
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Navy),
-                    ) { Text("Find Student") }
+                    ) { Text(if (model.busy && model.linkStudent == null) "Searching…" else "Find Student") }
 
                     model.linkStudent?.let { st ->
                         Text("Name: ${st.fullName}", fontWeight = FontWeight.Bold, color = Navy)
                         Text("ID: ${st.studentNumber} • ${st.department}/${st.branch}", color = Navy)
                         Text("Status: ${st.status} • Card Linked: ${if (st.cardLinked) "YES" else "NO"}", color = Navy)
-                        if (model.linkCardUidPending) {
+                        if (!model.canLink) {
+                            Text(if (st.cardLinked) "Already linked. Contact an admin for card replacement."
+                                else "This student is not eligible for linking.", color = ErrorRed)
+                        } else if (model.readerStatus.state != ReaderConnectionState.CONNECTED) {
+                            Text("Connect the HC-05 before scanning.", color = WarningAmber)
+                        } else if (model.linkCardUidPending) {
+                            Text("Card received. Verify the student's identity in person.", color = Navy)
                             Button(
                                 onClick = onConfirmCardLink,
                                 enabled = !model.busy,
                                 modifier = Modifier.fillMaxWidth().height(52.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Orange, contentColor = Navy),
-                            ) { Text("Confirm Identity & Link Card", fontWeight = FontWeight.Bold) }
+                            ) { Text(if (model.busy) "Linking…" else "Confirm Identity & Link Card", fontWeight = FontWeight.Bold) }
+                            TextButton(onClick = onResetNextScan, enabled = !model.busy) { Text("Cancel link") }
                         } else {
                             Text(
                                 "Now tap the student's college ID card on the RC522 reader...",
@@ -329,7 +370,11 @@ fun GatekeeperDashboardScreen(
                             fontWeight = FontWeight.ExtraBold,
                         )
                         Text("Reason: ${model.reasonCode ?: "OK"}", color = Navy, fontWeight = FontWeight.Bold)
-                        Text("Plate: ${model.lastPlateDisplay ?: model.selectedVehicle?.plateDisplay ?: "—"}", color = Navy)
+                        if (model.mode == GateMode.LINK) {
+                            Text("Student ID: ${model.studentNumberInput}", color = Navy)
+                        } else {
+                            Text("Plate: ${model.lastPlateDisplay ?: model.selectedVehicle?.plateDisplay ?: "—"}", color = Navy)
+                        }
                         Button(
                             onClick = onResetNextScan,
                             modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -391,7 +436,7 @@ fun GatekeeperDashboardScreen(
                             modifier = Modifier.fillMaxWidth().height(52.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Orange, contentColor = Navy),
                         ) { Text(if (model.busy) "Submitting..." else "Confirm & Submit ${model.mode.name}", fontWeight = FontWeight.Bold) }
-                        TextButton(onClick = onResetNextScan) { Text("Cancel", color = Navy) }
+                        TextButton(onClick = onResetNextScan, enabled = !model.busy) { Text("Cancel", color = Navy) }
                     }
                 }
             }
@@ -400,7 +445,11 @@ fun GatekeeperDashboardScreen(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = if (model.busy) "Looking up card in database..." else "Tap a college ID card on the RC522 reader",
+                            text = when {
+                                model.busy -> "Looking up card in database…"
+                                model.readerStatus.state != ReaderConnectionState.CONNECTED -> "Connect the HC-05 to start scanning"
+                                else -> "Tap a college ID card on the RC522 reader"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = Navy,
