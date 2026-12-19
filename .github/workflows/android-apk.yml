@@ -21,7 +21,7 @@ jobs:
 
     env:
       HAS_RELEASE_KEY: ${{ secrets.GA_KEYSTORE_BASE64 != '' }}
-      API_BASE_URL: ${{ vars.API_BASE_URL || 'https://api.example.invalid/' }}
+      API_BASE_URL: ${{ vars.API_BASE_URL || 'https://gaadiadda-collage-edition.onrender.com/' }}
 
     steps:
       - name: Checkout repository

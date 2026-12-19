@@ -16,8 +16,12 @@ android {
         // Same applicationId + same keystore + higher versionCode = in-place update without uninstall.
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("versionName") as String?) ?: "0.1.0"
-        val apiUrl = (project.findProperty("apiBaseUrl") as String?) ?: "https://api.example.invalid/"
+        val apiUrl = (project.findProperty("apiBaseUrl") as String?)
+            ?: "https://gaadiadda-collage-edition.onrender.com/"
         buildConfigField("String", "API_BASE_URL", "\"$apiUrl\"")
+        // Default synthetic pilot gate/device IDs matching seed_synthetic.js
+        buildConfigField("String", "DEFAULT_GATE_ID", "\"20000000-0000-4000-8000-000000000001\"")
+        buildConfigField("String", "DEFAULT_DEVICE_ID", "\"30000000-0000-4000-8000-000000000001\"")
     }
 
     // Persistent release signing loaded from environment variables (never commit .jks/passwords).

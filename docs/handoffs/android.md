@@ -1,22 +1,16 @@
 # android handoff
 
-- Status: COMPLETE (source layers scaffolded; Gradle build BLOCKED locally pending JDK/Android SDK)
+- Status: READY FOR CI APK BUILD (HC-05 Classic Bluetooth SPP + live Render backend wired)
 - Owner: coding agent
-- Scope: Android/Gatekeeper-App; ANDROID, HARDWARE, OFFLINE-SYNC, API, SECURITY.
-- Date / branch / milestone: 2026-12-19 / `feat/m0-m1-bootstrap` / M4–M5
-- Files changed:
-  - `.github/workflows/android-apk.yml` (automated CI APK build + unit tests + env/secret-based release signing + auto-incrementing `versionCode` via `github.run_number`)
-  - `Android/Gatekeeper-App/{settings.gradle.kts,build.gradle.kts,gradle.properties,app/build.gradle.kts}`
-  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/MainActivity.kt`
-  - `Android/Gatekeeper-App/app/src/main/AndroidManifest.xml`
-  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/ble/{BleFrameParser.kt,MockBleScanner.kt}`
-  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/domain/OfflinePolicy.kt`
-  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/data/GatekeeperApi.kt`
-  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/data/local/OfflineQueueEntities.kt`
-  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/ui/GatekeeperScreen.kt`
-  - `Android/Gatekeeper-App/app/src/test/java/com/gaadiadda/college/gatekeeper/ble/BleFrameParserTest.kt`
-  - `Android/Gatekeeper-App/app/src/test/java/com/gaadiadda/college/gatekeeper/domain/OfflinePolicyTest.kt`
-- Tested commands/results: NOT RUN — `java`/`javac`/`gradle`/Android SDK are not installed locally. BLE frame v1 protocol verified via Python (`4/4 PASS`).
-- Hardware status: Physical RFID reader is **ON STANDBY** per user direction; app defaults to clearly labelled `SIMULATOR MODE`.
-- Blockers: Install Android Studio / JDK 17 + Gradle wrapper; add SQLCipher/Keystore encryption for Room before pilot; physical ESP32/card pairing test deferred.
-- Next action: Open `Android/Gatekeeper-App/` in Android Studio, sync Gradle, run JUnit tests, wire ViewModel/WorkManager to `GatekeeperApi` and `OfflineQueueDao`.
+- Scope: Android/Gatekeeper-App; ANDROID, HARDWARE, API, SECURITY.
+- Date / branch: 2026-12-19 / `main`
+- Key files updated:
+  - `Android/Gatekeeper-App/app/src/main/AndroidManifest.xml` (Classic BT SPP permissions + `MAIN`/`LAUNCHER` + padded canonical logo adaptive icon)
+  - `Android/Gatekeeper-App/app/build.gradle.kts` (defaults `API_BASE_URL` to `https://gaadiadda-collage-edition.onrender.com/`, `DEFAULT_GATE_ID`/`DEFAULT_DEVICE_ID` matching `seed_synthetic.js`)
+  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/ble/Hc05SppClient.kt` (connects to paired `HC-05`, live `ReaderConnectionState`, `1500ms` dedupe, strict ASCII hex validation)
+  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/data/ApiClient.kt` (Retrofit client)
+  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/ui/GatekeeperScreen.kt` (Login screen, live green/amber/red reader connection indicator, auto-lookup vehicle plate selector, LINK mode, ENTRY/EXIT decisions)
+  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/MainActivity.kt` (runtime BT permission, auto-connect after login, auto `POST /api/v1/gate/cards/resolve` on every scanned UID)
+  - `Android/Gatekeeper-App/app/src/test/java/com/gaadiadda/college/gatekeeper/ble/Hc05SppClientTest.kt`
+- Tested: XML verification passed locally; full Gradle unit tests + APK build run in GitHub Actions on push to `main`.
+- Next action: Verify physical card tap on `HC-05` + Android phone against live Render backend.
