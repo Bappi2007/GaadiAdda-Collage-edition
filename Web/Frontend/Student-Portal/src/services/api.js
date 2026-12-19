@@ -15,12 +15,20 @@ export async function apiFetch(path, { method = "GET", body, csrfToken } = {}) {
     if (token) headers["X-CSRF-Token"] = token;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers,
-    credentials: "include",
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      credentials: "include",
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    const err = new Error("Cannot reach backend API. Check server status, API URL, or CORS settings.");
+    err.code = "NETWORK_ERROR";
+    err.status = 0;
+    throw err;
+  }
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(payload?.error?.message || `Request failed (${res.status})`);

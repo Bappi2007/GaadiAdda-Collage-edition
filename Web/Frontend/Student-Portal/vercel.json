@@ -3,6 +3,8 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
+    { "source": "/api/:path*", "destination": "https://gaadiadda-collage-edition.onrender.com/api/:path*" },
+    { "source": "/health", "destination": "https://gaadiadda-collage-edition.onrender.com/health" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
