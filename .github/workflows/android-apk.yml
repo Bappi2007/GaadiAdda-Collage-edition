@@ -45,7 +45,13 @@ jobs:
         if: env.HAS_RELEASE_KEY == 'true'
         env:
           GA_KEYSTORE_BASE64: ${{ secrets.GA_KEYSTORE_BASE64 }}
-        run: echo "$GA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/gaadiadda-release.jks"
+          GA_KEYSTORE_PASSWORD: ${{ secrets.GA_KEYSTORE_PASSWORD }}
+          GA_KEY_ALIAS: ${{ secrets.GA_KEY_ALIAS }}
+        run: |
+          printf '%s' "$GA_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/gaadiadda-release.jks"
+          ls -l "$RUNNER_TEMP/gaadiadda-release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/gaadiadda-release.jks" -storepass "$GA_KEYSTORE_PASSWORD" -alias "$GA_KEY_ALIAS" > /dev/null
+          echo "Keystore decoded and verified successfully."
 
       - name: Build signed release APK (in-place updatable)
         if: env.HAS_RELEASE_KEY == 'true'
