@@ -1,15 +1,16 @@
 # Milestone implementation plan
-All tasks are NOT STARTED; this kit is a design handoff.
-| Milestone | Owner area | Deliverables | Exit criteria/dependencies |
+Status updated 2026-12-19. Neon `dev` branch (`br-plain-rice-bn001vxc`) holds M1–M2–M5 schema & tests; `production` remains untouched.
+| Milestone | Owner area | Deliverables | Status |
 |---|---|---|---|
-| M0 | Team | confirm decisions and hardware, repo setup, contract agreement | open blockers logged; synthetic env ready |
-| M1 | Backend/DB | migrations, auth, scoped roles, student and vehicle registration | clean migration, role tests, duplicate IDs/plates rejected |
-| M2 | Backend/DB | card link/resolve, shares, lock, gate visits, audit | transaction/concurrency tests + API contract |
-| M3 | Web | both portals with original branding | responsive UI, functional API integration, error states |
-| M4 | Android/Hardware | BLE mock + real reader transport, online gate workflow | physical card test, link/entry/exit, disconnect/retry |
-| M5 | Backend/Android | offline cache, provisional entry, queue sync, conflict dashboard | offline/reboot/duplicate tests; exception disabled pending sign-off |
-| M6 | Team | staging integration, security review, backup/restore, pilot SOP | acceptance tests, actual device evidence, college approval |
-| M7 | Team | limited pilot, support and rollback readiness | named gate/device/staff; monitored issue log |
-Parallelize M3 mock clients and M4 BLE mock after M1 API contract frozen. M2 final contract blocks end-to-end UI integration. No real deployment before M6. Update status and handoffs after each task.
+| M0 | Team | confirm decisions and hardware, repo setup, contract agreement | IN PROGRESS (spec scaffolded; pilot decisions in DECISIONS.md open) |
+| M1 | Backend/DB | migrations, auth, scoped roles, student and vehicle registration | DONE on Neon `dev` |
+| M2 | Backend/DB | card link/resolve, shares, lock, gate visits, audit | DONE on Neon `dev` |
+| M3 | Web | both portals with original branding | BUILT (Vite builds PASS; browser QA / T22 pending) |
+| M4 | Android/Hardware | BLE mock + real reader transport, online gate workflow | PARTIAL (frame v1 codec, mock driver, Option D policy & Kotlin sources scaffolded; APK/firmware build & real hardware BLOCKED) |
+| M5 | Backend/Android | offline cache, provisional entry, queue sync, conflict dashboard | PARTIAL (backend `/gate/cache`, `/gate/sync`, Option D disabled gate + Android `OfflinePolicy.kt` ready; encrypted Room queue & device tests pending) |
+| M6 | Team | staging integration, security review, backup/restore, pilot SOP | NOT STARTED (requires T22, T24, T25, security review & pilot sign-off) |
+| M7 | Team | limited pilot, support and rollback readiness | NOT STARTED (requires M6 exit & college approval) |
+
+Do not deploy against `production`, import real student data, or enable manual offline exits without sign-off.
 ## Later phases
 Notifications, more campus roles, advanced analytics, expansion to other institutions, approved hardware upgrades. Each needs its own requirements and privacy review.

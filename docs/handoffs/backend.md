@@ -1,12 +1,22 @@
 # backend handoff
 
-- Status: NOT STARTED
-- Owner: unassigned
-- Scope: Web/Backend; API, BUSINESS-LOGIC, SECURITY, OFFLINE-SYNC; handlers, service rules and transaction tests.
-- Date / commit / milestone: TBD
-- Files changed: none
-- Interface changes: none
-- Environment/config: TBD (names only)
-- Tested commands/results: none
-- Blockers: review DECISIONS.md
-- Next action: read applicable docs and agree contracts before building.
+- Status: IN PROGRESS (M1/M2 complete on Neon `dev`; Option D exceptions disabled)
+- Owner: coding agent
+- Scope: Web/Backend; API, BUSINESS-LOGIC, SECURITY, OFFLINE-SYNC.
+- Date / branch / milestone: 2026-12-19 / `feat/m0-m1-bootstrap` / M1–M2
+- Files changed:
+  - `Web/Backend/package.json`, `Web/Backend/.env.example`
+  - `Web/Backend/src/config/{db.js,env.js}`
+  - `Web/Backend/src/utils/{errors.js,crypto.js,normalize.js,audit.js}`
+  - `Web/Backend/src/middleware/{auth.js,requestContext.js}`
+  - `Web/Backend/src/routes/{auth,student,gate,admin}.routes.js`
+  - `Web/Backend/src/{app.js,server.js}`
+  - `Web/Backend/tests/contract/api.test.js`
+- Interface changes: `/api/v1` REST contract implemented per `docs/API.md` (Bearer for Android, HttpOnly SameSite cookie + `X-CSRF-Token` for web, consistent `{ error: { code, message, requestId } }` envelope).
+- Environment/config (names only): `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `PORT`, `JWT_ACCESS_SECRET`, `UID_HMAC_SECRET`, `UID_KEY_VERSION`, `CARD_REF_SECRET`, `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS`, `CARD_REF_TTL_SECONDS`, `OFFLINE_CACHE_TTL_SECONDS`, `OFFLINE_EXCEPTIONS_ENABLED` (default `false`), `CORS_ORIGINS`, `DEFAULT_CAMPUS_ID`.
+- Security note: Uses Node built-in `crypto.scryptSync` for password hashing (avoids native C++ `argon2` build issues on Windows Node 26) and HMAC-SHA256 JWT + SHA-256 hashed rotating refresh sessions. Raw RFID UIDs are never stored or logged.
+- Tested commands/results:
+  - `npm run build` → PASS (exit 0)
+  - `npm --prefix Web/Backend test` → PASS (12/12 tests against live Neon `dev`, 0 failures)
+- Blockers: `OFFLINE_EXCEPTIONS_ENABLED` stays `false` pending college-approved SOP; `sslmode=require` warning in `pg` (non-fatal).
+- Next action: Build M3 (`Web/Frontend/Student-Portal` and `Web/Frontend/Admin-Dashboard`).

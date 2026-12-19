@@ -1,12 +1,24 @@
 # database handoff
 
-- Status: NOT STARTED
-- Owner: unassigned
-- Scope: Web/Database; DATABASE and BUSINESS-LOGIC; constraints, migrations, seeds and concurrency tests.
-- Date / commit / milestone: TBD
-- Files changed: none
-- Interface changes: none
-- Environment/config: TBD (names only)
-- Tested commands/results: none
-- Blockers: review DECISIONS.md
-- Next action: read applicable docs and agree contracts before building.
+- Status: DONE for M1/M2 on Neon `dev` (`production` untouched)
+- Owner: coding agent
+- Scope: Web/Database; DATABASE and BUSINESS-LOGIC.
+- Date / branch / milestone: 2026-12-19 / `feat/m0-m1-bootstrap` / M1–M2
+- Files changed:
+  - `Web/Database/migrations/001_campus_accounts_students.sql`
+  - `Web/Database/migrations/002_gates_devices_assignments.sql`
+  - `Web/Database/migrations/003_cards_vehicles_shares.sql`
+  - `Web/Database/migrations/004_gate_events_visits.sql`
+  - `Web/Database/migrations/005_offline_approvals_events.sql`
+  - `Web/Database/migrations/006_audit_refresh_sessions.sql`
+  - `Web/Database/migrations/007_indexes_and_constraints.sql`
+  - `Web/Database/migrate.js`
+  - `Web/Database/seeds/seed_synthetic.js`
+- Migration revision: `001`–`007` applied on Neon branch `dev` (`br-plain-rice-bn001vxc`) via direct unpooled `DATABASE_URL_UNPOOLED`.
+- Environment/config (names only): `DATABASE_URL_UNPOOLED`, `SEED_ADMIN_PASSWORD`, `SEED_GATEKEEPER_PASSWORD`.
+- Tested commands/results:
+  - `node --env-file-if-exists=.env.local Web/Database/migrate.js` (run 1) → applied 7 migrations, skipped 0 (exit 0)
+  - `node --env-file-if-exists=.env.local Web/Database/migrate.js` (run 2) → applied 0, skipped 7 (idempotency verified, exit 0)
+  - `node --env-file-if-exists=.env.local Web/Database/seeds/seed_synthetic.js` → seeded synthetic campus, gates, devices, admin, gatekeeper (exit 0)
+- Blockers: Do not run migrations against Neon `production` without explicit approval.
+- Next action: Support M3 integration testing; add concurrency stress test (T09) and staging backup/restore test (T24) before M6.

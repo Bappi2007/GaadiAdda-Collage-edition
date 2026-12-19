@@ -1,7 +1,11 @@
 {
+  "type": "module",
   "scripts": {
-    "build": "npm --prefix Web/Backend run build",
-    "start": "npm --prefix Web/Backend run start"
+    "build": "npm --prefix Web/Backend run build && npm --prefix Web/Frontend/Student-Portal run build && npm --prefix Web/Frontend/Admin-Dashboard run build",
+    "start": "npm --prefix Web/Backend run start",
+    "dev:student": "npm --prefix Web/Frontend/Student-Portal run dev",
+    "dev:admin": "npm --prefix Web/Frontend/Admin-Dashboard run dev",
+    "test": "npm --prefix Web/Backend test"
   },
   "dependencies": {
     "@neon/config": "^1.18.1",

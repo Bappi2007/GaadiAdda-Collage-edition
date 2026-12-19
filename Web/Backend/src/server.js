@@ -1,23 +1,10 @@
-import express from "express";
-import { closePool, getPool } from "./config/db.js";
+import { createApp } from "./app.js";
+import { closePool } from "./config/db.js";
+import { env } from "./config/env.js";
 
-const app = express();
-const port = Number.parseInt(process.env.PORT ?? "3000", 10);
-
-app.use(express.json());
-
-// Public health check outside /api/v1 — returns minimal status with no internals.
-app.get("/health", async (_req, res) => {
-  try {
-    await getPool().query("SELECT 1");
-    res.status(200).json({ status: "ok", database: "ok" });
-  } catch {
-    res.status(503).json({ status: "error", database: "unavailable" });
-  }
-});
-
-const server = app.listen(port, () => {
-  console.log(`GaadiAdda backend listening on http://127.0.0.1:${port}`);
+const app = createApp();
+const server = app.listen(env.port, () => {
+  console.log(`GaadiAdda backend listening on http://127.0.0.1:${env.port}`);
 });
 
 async function shutdown() {
