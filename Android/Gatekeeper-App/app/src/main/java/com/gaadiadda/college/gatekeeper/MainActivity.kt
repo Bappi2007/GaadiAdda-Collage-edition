@@ -132,7 +132,11 @@ class MainActivity : ComponentActivity() {
                                     busy = false,
                                     statusBanner = null,
                                     uiState = GateUiState.ERROR,
-                                    errorBanner = "Server error HTTP ${resp.code()}",
+                                    errorBanner = if (resp.code() == 401) {
+                                        "Session expired (HTTP 401) — tap Sign Out and sign in again."
+                                    } else {
+                                        "Server error HTTP ${resp.code()}"
+                                    },
                                 )
                             }
                         } catch (e: Exception) {

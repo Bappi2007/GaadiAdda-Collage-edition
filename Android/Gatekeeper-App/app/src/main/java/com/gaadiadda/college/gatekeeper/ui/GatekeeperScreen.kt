@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.gaadiadda.college.gatekeeper.ble.ReaderConnectionState
 import com.gaadiadda.college.gatekeeper.ble.ReaderStatus
@@ -80,6 +81,7 @@ fun GatekeeperLoginScreen(
 ) {
     var login by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -125,7 +127,16 @@ fun GatekeeperLoginScreen(
             onValueChange = { password = it },
             label = { Text("Password") },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                TextButton(onClick = { showPassword = !showPassword }) {
+                    Text(
+                        text = if (showPassword) "Hide" else "Show",
+                        color = Navy,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
             modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
         )
         Button(
