@@ -33,6 +33,10 @@ export function App() {
   const [audit, setAudit] = useState([]);
 
   const [newGateName, setNewGateName] = useState("");
+  const [newDevice, setNewDevice] = useState({ type: "ANDROID", identifier: "", gateId: "" });
+  const [newStaff, setNewStaff] = useState({ login: "", password: "", role: "GATEKEEPER" });
+  const [assignForm, setAssignForm] = useState({ gateId: "", accountId: "", active: true });
+  const [searchQuery, setSearchQuery] = useState("");
   const [actionModal, setActionModal] = useState(null);
   const [actionReason, setActionReason] = useState("");
 
@@ -57,6 +61,14 @@ export function App() {
     setOfflineEvents(oe.items);
     setExceptionsInfo(ex);
     setAudit(au.items);
+    if (ga.items.length > 0) {
+      setNewDevice((d) => (d.gateId ? d : { ...d, gateId: ga.items[0].id }));
+      setAssignForm((a) => (a.gateId ? a : { ...a, gateId: ga.items[0].id }));
+    }
+    const gks = sf.items.filter((x) => x.role === "GATEKEEPER");
+    if (gks.length > 0) {
+      setAssignForm((a) => (a.accountId ? a : { ...a, accountId: gks[0].id }));
+    }
   }, []);
 
   useEffect(() => {
@@ -106,6 +118,48 @@ export function App() {
       await apiFetch("/api/v1/admin/gates", { method: "POST", csrfToken, body: { name: newGateName } });
       setNewGateName("");
       setNotice("Gate created.");
+      await loadAll();
+    } catch (err) {
+      setError(`${err.code}: ${err.message}`);
+    }
+  };
+
+  const enrollDevice = async (e) => {
+    e.preventDefault();
+    setError("");
+    try {
+      await apiFetch("/api/v1/admin/devices", { method: "POST", csrfToken, body: newDevice });
+      setNewDevice((d) => ({ ...d, identifier: "" }));
+      setNotice("Device enrolled.");
+      await loadAll();
+    } catch (err) {
+      setError(`${err.code}: ${err.message}`);
+    }
+  };
+
+  const provisionStaff = async (e) => {
+    e.preventDefault();
+    setError("");
+    try {
+      await apiFetch("/api/v1/admin/staff", { method: "POST", csrfToken, body: newStaff });
+      setNewStaff({ login: "", password: "", role: "GATEKEEPER" });
+      setNotice("Staff account provisioned.");
+      await loadAll();
+    } catch (err) {
+      setError(`${err.code}: ${err.message}`);
+    }
+  };
+
+  const updateAssignment = async (e) => {
+    e.preventDefault();
+    setError("");
+    try {
+      await apiFetch(`/api/v1/admin/gates/${assignForm.gateId}/assignments/${assignForm.accountId}`, {
+        method: "PUT",
+        csrfToken,
+        body: { active: assignForm.active },
+      });
+      setNotice("Gatekeeper gate assignment updated.");
       await loadAll();
     } catch (err) {
       setError(`${err.code}: ${err.message}`);
@@ -202,10 +256,17 @@ export function App() {
 
         {tab === "students" && (
           <div className="card table-wrap">
+            <label htmlFor="st-search">Filter by Student ID or Name</label>
+            <input id="st-search" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
             <table>
               <thead><tr><th>Student ID</th><th>Name</th><th>Dept / Branch</th><th>RFID</th><th>Status</th><th>Action</th></tr></thead>
               <tbody>
-                {students.map((s) => (
+                {students
+                  .filter((s) => {
+                    const q = searchQuery.trim().toLowerCase();
+                    return !q || s.studentNumber.toLowerCase().includes(q) || s.fullName.toLowerCase().includes(q);
+                  })
+                  .map((s) => (
                   <tr key={s.id}>
                     <td>{s.studentNumber}</td>
                     <td>{s.fullName}</td>
@@ -312,40 +373,147 @@ export function App() {
             </div>
             <div className="card table-wrap">
               <h3>Devices</h3>
+              <form className="row" onSubmit={enrollDevice} style={{ marginBottom: 12 }}>
+                <div style={{ flex: 2 }}>
+                  <label htmlFor="dev-id">Device Identifier</label>
+                  <input id="dev-id" required value={newDevice.identifier} onChange={(e) => setNewDevice((d) => ({ ...d, identifier: e.target.value }))} />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label htmlFor="dev-type">Type</label>
+                  <select id="dev-type" value={newDevice.type} onChange={(e) => setNewDevice((d) => ({ ...d, type: e.target.value }))}>
+                    <option value="ANDROID">ANDROID</option>
+                    <option value="READER">READER</option>
+                  </select>
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label htmlFor="dev-gate">Gate</label>
+                  <select id="dev-gate" value={newDevice.gateId} onChange={(e) => setNewDevice((d) => ({ ...d, gateId: e.target.value }))}>
+                    {gates.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                  </select>
+                </div>
+                <button type="submit" className="btn btn-primary">Enroll Device</button>
+              </form>
               <table>
-                <thead><tr><th>Identifier</th><th>Type</th><th>Gate</th><th>Status</th></tr></thead>
-                <tbody>{devices.map((d) => <tr key={d.id}><td>{d.device_identifier}</td><td>{d.type}</td><td>{d.gate_name}</td><td><StatusBadge status={d.status} /></td></tr>)}</tbody>
+                <thead><tr><th>Identifier</th><th>Type</th><th>Gate</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                  {devices.map((d) => (
+                    <tr key={d.id}>
+                      <td>{d.device_identifier}</td>
+                      <td>{d.type}</td>
+                      <td>{d.gate_name}</td>
+                      <td><StatusBadge status={d.status} /></td>
+                      <td>
+                        <button
+                          type="button"
+                          className={`btn ${d.status === "ACTIVE" ? "btn-danger" : "btn-primary"}`}
+                          onClick={() => setActionModal({
+                            title: `${d.status === "ACTIVE" ? "Revoke" : "Reactivate"} ${d.device_identifier}?`,
+                            path: `/api/v1/admin/devices/${d.id}/status`,
+                            method: "PATCH",
+                            body: { status: d.status === "ACTIVE" ? "REVOKED" : "ACTIVE" },
+                            successMessage: `Device ${d.device_identifier} updated.`,
+                          })}
+                        >
+                          {d.status === "ACTIVE" ? "Revoke" : "Activate"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
               </table>
             </div>
           </>
         )}
 
         {tab === "staff" && (
-          <div className="card table-wrap">
-            <table>
-              <thead><tr><th>Login</th><th>Role</th><th>Status</th><th>Created</th></tr></thead>
-              <tbody>
-                {staff.map((st) => (
-                  <tr key={st.id}>
-                    <td>{st.login}</td>
-                    <td>{st.role}</td>
-                    <td><StatusBadge status={st.status} /></td>
-                    <td>{formatIst(st.created_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <form className="card" onSubmit={provisionStaff}>
+              <h3>Provision Staff Account</h3>
+              <div className="row" style={{ alignItems: "flex-end" }}>
+                <div style={{ flex: 1 }}>
+                  <label htmlFor="sf-login">Login</label>
+                  <input id="sf-login" required value={newStaff.login} onChange={(e) => setNewStaff((s) => ({ ...s, login: e.target.value }))} />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label htmlFor="sf-pass">Password (min 8)</label>
+                  <input id="sf-pass" type="password" minLength={8} required value={newStaff.password} onChange={(e) => setNewStaff((s) => ({ ...s, password: e.target.value }))} />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label htmlFor="sf-role">Role</label>
+                  <select id="sf-role" value={newStaff.role} onChange={(e) => setNewStaff((s) => ({ ...s, role: e.target.value }))}>
+                    <option value="GATEKEEPER">GATEKEEPER</option>
+                    <option value="ADMIN">ADMIN</option>
+                  </select>
+                </div>
+                <button type="submit" className="btn btn-primary" style={{ marginBottom: 12 }}>Create Staff</button>
+              </div>
+            </form>
+            <form className="card" onSubmit={updateAssignment}>
+              <h3>Assign Gatekeeper to Gate</h3>
+              <div className="row" style={{ alignItems: "flex-end" }}>
+                <div style={{ flex: 1 }}>
+                  <label htmlFor="as-acc">Gatekeeper</label>
+                  <select id="as-acc" value={assignForm.accountId} onChange={(e) => setAssignForm((a) => ({ ...a, accountId: e.target.value }))}>
+                    {staff.filter((x) => x.role === "GATEKEEPER").map((x) => <option key={x.id} value={x.id}>{x.login}</option>)}
+                  </select>
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label htmlFor="as-gate">Gate</label>
+                  <select id="as-gate" value={assignForm.gateId} onChange={(e) => setAssignForm((a) => ({ ...a, gateId: e.target.value }))}>
+                    {gates.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                  </select>
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label htmlFor="as-active">State</label>
+                  <select id="as-active" value={String(assignForm.active)} onChange={(e) => setAssignForm((a) => ({ ...a, active: e.target.value === "true" }))}>
+                    <option value="true">Active</option>
+                    <option value="false">Inactive</option>
+                  </select>
+                </div>
+                <button type="submit" className="btn btn-accent" style={{ marginBottom: 12 }}>Save Assignment</button>
+              </div>
+            </form>
+            <div className="card table-wrap">
+              <table>
+                <thead><tr><th>Login</th><th>Role</th><th>Status</th><th>Created</th><th>Action</th></tr></thead>
+                <tbody>
+                  {staff.map((st) => (
+                    <tr key={st.id}>
+                      <td>{st.login}</td>
+                      <td>{st.role}</td>
+                      <td><StatusBadge status={st.status} /></td>
+                      <td>{formatIst(st.created_at)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className={`btn ${st.status === "ACTIVE" ? "btn-danger" : "btn-primary"}`}
+                          onClick={() => setActionModal({
+                            title: `${st.status === "ACTIVE" ? "Suspend" : "Activate"} ${st.login}?`,
+                            path: `/api/v1/admin/staff/${st.id}/status`,
+                            method: "PATCH",
+                            body: { status: st.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE" },
+                            successMessage: `Staff ${st.login} updated.`,
+                          })}
+                        >
+                          {st.status === "ACTIVE" ? "Suspend" : "Activate"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {tab === "offline" && (
           <div className="card table-wrap">
             <h3>Offline Queue Events</h3>
             <table>
-              <thead><tr><th>Direction</th><th>Local Outcome</th><th>Status</th><th>Reason</th><th>Occurred</th></tr></thead>
+              <thead><tr><th>Direction</th><th>Local Outcome</th><th>Status</th><th>Reason</th><th>Occurred</th><th>Reconcile</th></tr></thead>
               <tbody>
                 {offlineEvents.length === 0 ? (
-                  <tr><td colSpan={5}>No offline events reported.</td></tr>
+                  <tr><td colSpan={6}>No offline events reported.</td></tr>
                 ) : offlineEvents.map((oe) => (
                   <tr key={oe.id}>
                     <td>{oe.direction}</td>
@@ -353,6 +521,36 @@ export function App() {
                     <td><StatusBadge status={oe.reconciliation_status} /></td>
                     <td>{oe.reason}</td>
                     <td>{formatIst(oe.occurred_at)}</td>
+                    <td>
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => setActionModal({
+                            title: "Mark offline event ACCEPTED?",
+                            path: `/api/v1/admin/offline-events/${oe.id}/reconcile`,
+                            method: "POST",
+                            body: { resolution: "ACCEPTED" },
+                            successMessage: "Offline event marked ACCEPTED.",
+                          })}
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger"
+                          onClick={() => setActionModal({
+                            title: "Mark offline event REJECTED?",
+                            path: `/api/v1/admin/offline-events/${oe.id}/reconcile`,
+                            method: "POST",
+                            body: { resolution: "REJECTED" },
+                            successMessage: "Offline event marked REJECTED.",
+                          })}
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>

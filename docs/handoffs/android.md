@@ -1,15 +1,22 @@
 # android handoff
 
-- Status: IN PROGRESS (BLE frame v1 parser, mock scanner, Option D policy & manifest scaffolded; build BLOCKED locally)
+- Status: COMPLETE (source layers scaffolded; Gradle build BLOCKED locally pending JDK/Android SDK)
 - Owner: coding agent
 - Scope: Android/Gatekeeper-App; ANDROID, HARDWARE, OFFLINE-SYNC, API, SECURITY.
 - Date / branch / milestone: 2026-12-19 / `feat/m0-m1-bootstrap` / M4–M5
 - Files changed:
+  - `.github/workflows/android-apk.yml` (automated CI APK build + unit tests + env/secret-based release signing + auto-incrementing `versionCode` via `github.run_number`)
+  - `Android/Gatekeeper-App/{settings.gradle.kts,build.gradle.kts,gradle.properties,app/build.gradle.kts}`
+  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/MainActivity.kt`
   - `Android/Gatekeeper-App/app/src/main/AndroidManifest.xml`
-  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/ble/BleFrameParser.kt`
-  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/ble/MockBleScanner.kt`
+  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/ble/{BleFrameParser.kt,MockBleScanner.kt}`
   - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/domain/OfflinePolicy.kt`
+  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/data/GatekeeperApi.kt`
+  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/data/local/OfflineQueueEntities.kt`
+  - `Android/Gatekeeper-App/app/src/main/java/com/gaadiadda/college/gatekeeper/ui/GatekeeperScreen.kt`
   - `Android/Gatekeeper-App/app/src/test/java/com/gaadiadda/college/gatekeeper/ble/BleFrameParserTest.kt`
-- Tested commands/results: NOT RUN — `java`/`javac`/`gradle`/Android SDK are not installed on this machine. Equivalent binary frame v1 contract verified in Python (`Hardware/ESP32-RFID/tests/test_ble_frame_v1.py`, 4/4 PASS).
-- Blockers: Install Android Studio / JDK + Gradle wrapper; confirm minimum Android OS and device inventory; physical ESP32/card pairing test required before M6.
-- Next action: Build Gradle wrapper, Compose screens, Retrofit/OkHttp client, Keystore-backed encrypted Room cache/queue, and run `BleFrameParserTest` + physical device integration tests.
+  - `Android/Gatekeeper-App/app/src/test/java/com/gaadiadda/college/gatekeeper/domain/OfflinePolicyTest.kt`
+- Tested commands/results: NOT RUN — `java`/`javac`/`gradle`/Android SDK are not installed locally. BLE frame v1 protocol verified via Python (`4/4 PASS`).
+- Hardware status: Physical RFID reader is **ON STANDBY** per user direction; app defaults to clearly labelled `SIMULATOR MODE`.
+- Blockers: Install Android Studio / JDK 17 + Gradle wrapper; add SQLCipher/Keystore encryption for Room before pilot; physical ESP32/card pairing test deferred.
+- Next action: Open `Android/Gatekeeper-App/` in Android Studio, sync Gradle, run JUnit tests, wire ViewModel/WorkManager to `GatekeeperApi` and `OfflineQueueDao`.

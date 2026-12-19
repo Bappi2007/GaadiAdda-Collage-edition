@@ -24,3 +24,8 @@ Thumbs.db
 desktop.ini
 .vscode/settings.json
 .neon
+
+# Android signing secrets (never commit keystores!)
+*.jks
+*.keystore
+keystore.properties

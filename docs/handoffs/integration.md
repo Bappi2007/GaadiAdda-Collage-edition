@@ -8,7 +8,9 @@
   - Database migrations `001`–`007` + synthetic seed on Neon `dev` (`br-plain-rice-bn001vxc`) — PASS (`production` untouched).
   - `npm run build` (Backend syntax check + Student-Portal + Admin-Dashboard) — PASS.
   - `python Hardware\ESP32-RFID\tests\test_ble_frame_v1.py` — PASS (4/4, simulated binary protocol only).
-  - `npm --prefix Web/Backend test` — contract/concurrency/offline-sync suite against live Neon `dev`.
+  - `Web/Backend/openapi.json` — valid OpenAPI 3.1.0 spec (37 paths) matching implemented `/api/v1` contract.
+  - Tracked-file secret hygiene audit (`git ls-files`) — zero `.env.local`/`.neon`/credential files tracked.
+  - Live header & envelope check — `X-Powered-By` disabled, `x-request-id` emitted, `/health` 200, unauthenticated `/api/v1/admin/students` 401.
 - Safety gates still closed:
   - Neon `production` migrations NOT run.
   - `OFFLINE_EXCEPTIONS_ENABLED` = `false`.

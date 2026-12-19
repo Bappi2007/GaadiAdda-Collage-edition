@@ -1,0 +1,30 @@
+# Render Blueprint — GaadiAdda College Edition Backend API
+# All secrets use sync: false so values are entered in the Render dashboard (never committed).
+services:
+  - type: web
+    name: gaadiadda-college-api
+    runtime: node
+    plan: free
+    rootDir: Web/Backend
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: OFFLINE_EXCEPTIONS_ENABLED
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: UID_HMAC_SECRET
+        sync: false
+      - key: CARD_REF_SECRET
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: DEFAULT_CAMPUS_ID
+        value: "10000000-0000-4000-8000-000000000001"

@@ -1,0 +1,119 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "GaadiAdda College Edition API",
+    "version": "1.0.0",
+    "description": "Shared REST API for Student Portal, Admin Dashboard, and Gatekeeper Android App."
+  },
+  "servers": [
+    { "url": "http://127.0.0.1:3000", "description": "Local dev" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" },
+      "cookieAuth": { "type": "apiKey", "in": "cookie", "name": "ga_access" }
+    },
+    "schemas": {
+      "ErrorEnvelope": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message", "requestId"],
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" },
+              "requestId": { "type": "string", "format": "uuid" }
+            }
+          }
+        }
+      },
+      "GateDecisionResponse": {
+        "type": "object",
+        "required": ["data"],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["eventId", "decision", "reasonCode", "serverTime", "lockVersion"],
+            "properties": {
+              "eventId": { "type": "string", "format": "uuid" },
+              "decision": { "type": "string", "enum": ["AUTHORIZED", "DENIED"] },
+              "reasonCode": { "type": "string" },
+              "visitId": { "type": ["string", "null"], "format": "uuid" },
+              "serverTime": { "type": "string", "format": "date-time" },
+              "lockVersion": { "type": "integer" },
+              "idempotentReplay": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Minimal health check (no internals)",
+        "responses": {
+          "200": { "description": "Service and database reachable" },
+          "503": { "description": "Database unavailable" }
+        }
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "summary": "Register student with optional vehicles (PENDING_VERIFICATION)",
+        "responses": { "201": { "description": "Created" }, "400": { "description": "Validation error" }, "409": { "description": "Duplicate student/login/plate" } }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "summary": "Sign in (web HttpOnly cookie + CSRF, or Android Bearer + refreshToken)",
+        "responses": { "200": { "description": "Authenticated" }, "401": { "description": "Invalid credentials" }, "403": { "description": "Suspended" } }
+      }
+    },
+    "/api/v1/auth/refresh": { "post": { "summary": "Rotate refresh session", "responses": { "200": { "description": "Rotated" }, "401": { "description": "Expired/revoked" } } } },
+    "/api/v1/auth/logout": { "post": { "summary": "Revoke refresh session and clear cookies", "responses": { "200": { "description": "Logged out" } } } },
+    "/api/v1/me": { "get": { "summary": "Current authenticated account", "security": [{ "bearerAuth": [] }, { "cookieAuth": [] }], "responses": { "200": { "description": "Profile" } } } },
+    "/api/v1/students/me": {
+      "get": { "summary": "Student profile and verification status", "responses": { "200": { "description": "OK" } } },
+      "patch": { "summary": "Update allowed student profile fields (fullName)", "responses": { "200": { "description": "OK" } } }
+    },
+    "/api/v1/students/me/visits": { "get": { "summary": "Paginated student visit history", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/vehicles": {
+      "get": { "summary": "Owned and currently shared vehicles", "responses": { "200": { "description": "OK" } } },
+      "post": { "summary": "Add vehicle (active student)", "responses": { "201": { "description": "Created" }, "409": { "description": "Duplicate plate" } } }
+    },
+    "/api/v1/vehicles/{id}": { "patch": { "summary": "Owner updates vehicle metadata/status", "responses": { "200": { "description": "OK" }, "409": { "description": "Open visit conflict" } } } },
+    "/api/v1/vehicles/{id}/lock": { "put": { "summary": "Owner-only exit lock toggle (optimistic lockVersion)", "responses": { "200": { "description": "OK" }, "403": { "description": "Owner only" }, "409": { "description": "LOCK_VERSION_CONFLICT" } } } },
+    "/api/v1/vehicles/{id}/shares": {
+      "get": { "summary": "List vehicle shares (owner only)", "responses": { "200": { "description": "OK" } } },
+      "post": { "summary": "Grant permanent or temporary share (owner only)", "responses": { "201": { "description": "Created" } } }
+    },
+    "/api/v1/vehicles/{id}/shares/{shareId}": { "delete": { "summary": "Revoke share (owner only)", "responses": { "200": { "description": "Revoked" } } } },
+    "/api/v1/gate/students": { "get": { "summary": "Exact studentNumber lookup (gatekeeper)", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/gate/cards/link": { "post": { "summary": "In-person verified RFID link (activates student)", "responses": { "201": { "description": "Linked" }, "409": { "description": "CARD_ALREADY_LINKED" } } } },
+    "/api/v1/gate/cards/resolve": { "post": { "summary": "Resolve RFID UID to opaque scoped cardRef + eligible plates", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/gate/decisions": { "post": { "summary": "Atomic idempotent ENTRY/EXIT decision (lock denies everyone)", "responses": { "200": { "description": "AUTHORIZED or DENIED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GateDecisionResponse" } } } }, "409": { "description": "IDEMPOTENCY_CONFLICT" } } } },
+    "/api/v1/gate/cache": { "get": { "summary": "Assigned gate offline cache snapshot", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/gate/sync": { "post": { "summary": "Reconcile offline event batch (max 50)", "responses": { "200": { "description": "Per-event results" } } } },
+    "/api/v1/gate/exceptions/request": { "post": { "summary": "Option D manual exit exception (disabled unless approved)", "responses": { "403": { "description": "OFFLINE_APPROVAL_REQUIRED" } } } },
+    "/api/v1/admin/students": { "get": { "summary": "List students", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/students/{id}/status": { "patch": { "summary": "Update student status with audit reason", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/cards/{id}/revoke": { "post": { "summary": "Revoke RFID card with audit reason", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/vehicles": { "get": { "summary": "List vehicles (read-only lock)", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/visits": { "get": { "summary": "List visits", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/gates": { "get": { "summary": "List gates", "responses": { "200": { "description": "OK" } } }, "post": { "summary": "Create gate", "responses": { "201": { "description": "Created" } } } },
+    "/api/v1/admin/gates/{id}": { "patch": { "summary": "Update gate", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/gates/{id}/assignments/{accountId}": { "put": { "summary": "Assign/unassign gatekeeper to gate", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/devices": { "get": { "summary": "List devices", "responses": { "200": { "description": "OK" } } }, "post": { "summary": "Enroll device", "responses": { "201": { "description": "Created" } } } },
+    "/api/v1/admin/devices/{id}/status": { "patch": { "summary": "Update device status with audit reason", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/staff": { "get": { "summary": "List staff", "responses": { "200": { "description": "OK" } } }, "post": { "summary": "Provision staff account", "responses": { "201": { "description": "Created" } } } },
+    "/api/v1/admin/staff/{id}/status": { "patch": { "summary": "Update staff status with audit reason", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/audit": { "get": { "summary": "Append-only audit log", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/offline-events": { "get": { "summary": "Offline event reconciliation queue", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/offline-events/{id}/reconcile": { "post": { "summary": "Reconcile offline event with audit reason", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/exceptions": { "get": { "summary": "Exception approvals status", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/exceptions/{actionId}/decision": { "post": { "summary": "Approve/deny exception (disabled unless approved)", "responses": { "403": { "description": "OFFLINE_APPROVAL_REQUIRED" } } } }
+  }
+}
