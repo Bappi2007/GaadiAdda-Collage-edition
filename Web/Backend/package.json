@@ -1,0 +1,14 @@
+{
+  "name": "gaadiadda-college-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node --check src/config/db.js && node --check src/server.js",
+    "start": "node --env-file-if-exists=../../.env.local src/server.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "pg": "^8.16.0"
+  }
+}

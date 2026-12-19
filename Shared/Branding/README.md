@@ -1,0 +1,2 @@
+# Original brand assets
+logo.webp and palette.json are exact copies of the user-provided assets. tokens.css is a proposed UI mapping; the supplied palette remains unchanged. The original logo is for the broader smart mobility platform, so the college edition must label itself separately and avoid suggesting EV/fuel/public parking features. Copy assets into platform resource/build folders during implementation; retain this directory as the source of truth.

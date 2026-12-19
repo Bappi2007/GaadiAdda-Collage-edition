@@ -1,0 +1,119 @@
+ {
+    "brand": {
+        "name": "GaadiAdda",
+        "tagline": "Your Ride, Our Platform",
+        "service_line": "Park • Charge • Fuel • Go",
+        "description": "Official brand and website color palette",
+        "colors": {
+            "navy_blue": {
+                "hex": "#082B68",
+                "rgb": "8, 43, 104",
+                "role": "Primary",
+                "usage": ["Navbar", "Headings", "Primary buttons", "Footer", "Icons"]
+            },
+            "vibrant_orange": {
+                "hex": "#FF6900",
+                "rgb": "255, 105, 0",
+                "role": "Accent",
+                "usage": ["Book Now / primary call-to-action buttons", "Active states", "Highlights", "Brand accents"]
+            },
+            "white": {
+                "hex": "#FFFFFF",
+                "rgb": "255, 255, 255",
+                "role": "Main background",
+                "usage": ["Main page background", "Cards", "Forms", "Content areas"]
+            },
+            "light_grey": {
+                "hex": "#F3F6FA",
+                "rgb": "243, 246, 250",
+                "role": "Secondary background",
+                "usage": ["Alternate sections", "Search panels", "Dashboard backgrounds"]
+            }
+        }
+    },
+    "design_tokens": {
+        "background": {
+            "main": "#FFFFFF",
+            "secondary": "#F3F6FA"
+        },
+        "text": {
+            "primary": "#082B68",
+            "secondary": "#082B68",
+            "inverse": "#FFFFFF"
+        },
+        "buttons": {
+            "primary": {"background": "#082B68", "text": "#FFFFFF"},
+            "accent": {"background": "#FF6900", "text": "#FFFFFF"}
+        },
+        "navigation": {
+            "background": "#FFFFFF",
+            "text": "#082B68",
+            "active": "#FF6900"
+        },
+        "footer": {
+            "background": "#082B68",
+            "text": "#FFFFFF",
+            "accent": "#FF6900"
+        },
+        "borders": {"default": "#F3F6FA"}
+    },
+    "website_component_color_mapping": {
+        "navbar": {
+            "background": "#FFFFFF",
+            "text": "#082B68",
+            "active": "#FF6900"
+        },
+        "headings": {
+            "primary": "#082B68",
+            "secondary": "#082B68"
+        },
+        "body_text": {
+            "primary": "#082B68",
+            "secondary": "#082B68",
+            "inverse": "#FFFFFF"
+        },
+        "buttons": {
+            "primary": {"background": "#082B68", "text": "#FFFFFF"},
+            "book_now": {"background": "#FF6900", "text": "#FFFFFF"},
+            "secondary": {"background": "#F3F6FA", "text": "#082B68"}
+        },
+        "backgrounds": {
+            "main": "#FFFFFF",
+            "alternate_sections": "#F3F6FA",
+            "cards": "#FFFFFF",
+            "search_panels": "#F3F6FA"
+        },
+        "cards": {
+            "background": "#FFFFFF",
+            "text": "#082B68",
+            "border": "#F3F6FA"
+        },
+        "forms": {
+            "background": "#FFFFFF",
+            "text": "#082B68",
+            "border": "#F3F6FA",
+            "focus": "#FF6900"
+        },
+        "icons": {
+            "default": "#082B68",
+            "highlight": "#FF6900"
+        },
+        "footer": {
+            "background": "#082B68",
+            "text": "#FFFFFF",
+            "links": "#FFFFFF",
+            "highlights": "#FF6900"
+        },
+        "navigation": {
+            "active_indicator": "#FF6900",
+            "inactive_text": "#082B68"
+        },
+        "borders": {"default": "#F3F6FA"}
+    },
+    "recommended_color_distribution": {
+        "white": "45%",
+        "navy_blue": "30%",
+        "light_grey": "18%",
+        "vibrant_orange": "7%"
+    }
+}

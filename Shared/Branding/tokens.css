@@ -1,0 +1,18 @@
+:root {
+  --brand-navy: #082B68;
+  --brand-orange: #FF6900;
+  --brand-white: #FFFFFF;
+  --brand-light-grey: #F3F6FA;
+  --text-primary: var(--brand-navy);
+  --surface: var(--brand-white);
+  --surface-alt: var(--brand-light-grey);
+  --primary-bg: var(--brand-navy);
+  --primary-fg: var(--brand-white);
+  --accent-bg: var(--brand-orange);
+  --accent-fg: var(--brand-navy);
+  --success: #166534;
+  --warning: #92400E;
+  --error: #B91C1C;
+  --neutral: #475569;
+  --radius: 12px;
+}

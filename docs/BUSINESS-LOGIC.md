@@ -1,0 +1,12 @@
+# Authoritative business logic
+- PENDING_VERIFICATION → ACTIVE only through gatekeeper identity check and RFID linking; ACTIVE → SUSPENDED only authorized admin; card states ACTIVE/REVOKED. A student can have at most one active credential.
+- Plate normalization: trim, uppercase, remove whitespace and hyphens; validate accepted college-configured syntax, preserve original display value. Unique normalized plate per campus; no deletion while OPEN visit exists.
+- Vehicle ACTIVE/INACTIVE, exit lock boolean + monotonically increasing version. Owner only changes lock via authenticated online request. Do not use lock state as visit state.
+- Share ACTIVE/REVOKED plus effective start/end; start <= now < end, permanent end null; unique live pair enforced by one reusable grant row. Revocation makes access invalid for future decisions. Owner access still requires active student/card/vehicle.
+- Visits: absent/OUTSIDE → OPEN on committed entry; OPEN → CLOSED on committed exit. At most one OPEN visit per vehicle. Offline events are separate from committed visits until reconciled.
+- Acquire vehicle row lock in gate mutation, sharing mutations, status changes and lock mutations, using consistent lock order. Re-read relevant access/card/student/assignment in the same transaction; serialize mutations affecting authorization or use serializable isolation with retry. Gate operation records server time, actor, card reference, gate, device, request ID and outcome. A lost response retry returns original result, never a second mutation.
+- Check exit lock before authorizing any exit; never allow a gatekeeper/admin override of a known lock. Emergency human safety SOP is separate from software authorization.
+- Entry decision order: authenticate gatekeeper/device and gate assignment → validate card/student → plate/vehicle → valid access → no OPEN visit → commit.
+- Exit: authenticate → validate card/student → vehicle/lock → valid access → OPEN visit → commit. All denial reasons recorded where safe; no student data disclosed to unauthorized clients.
+- Offline records preserve local event time, cache revision, local decision, operator, gate and device; reconciliation applies current authoritative state with conflict review. Do not reorder silently, invent historical authorizations or auto-close another visit.
+- Student suspended, card revoked, plate inactive, share expired/revoked: deny new access. Any in-campus vehicle stranded by policy requires supervised resolution, not bypass.
