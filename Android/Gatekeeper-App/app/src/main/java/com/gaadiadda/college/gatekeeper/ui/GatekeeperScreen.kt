@@ -1,47 +1,64 @@
 package com.gaadiadda.college.gatekeeper.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.gaadiadda.college.gatekeeper.R
 import com.gaadiadda.college.gatekeeper.ble.PairedBluetoothDevice
 import com.gaadiadda.college.gatekeeper.ble.ReaderConnectionState
@@ -58,7 +75,22 @@ import com.gaadiadda.college.gatekeeper.domain.HistorySummary
 import com.gaadiadda.college.gatekeeper.domain.PendingDecisionSubmission
 import com.gaadiadda.college.gatekeeper.domain.SimScenario
 import com.gaadiadda.college.gatekeeper.domain.TransportKind
+import com.gaadiadda.college.gatekeeper.ui.components.AccentActionButton
+import com.gaadiadda.college.gatekeeper.ui.components.BannerCard
+import com.gaadiadda.college.gatekeeper.ui.components.BrandCard
+import com.gaadiadda.college.gatekeeper.ui.components.BrandHeader
+import com.gaadiadda.college.gatekeeper.ui.components.DetailRow
+import com.gaadiadda.college.gatekeeper.ui.components.IconCircleBadge
+import com.gaadiadda.college.gatekeeper.ui.components.MetricTile
+import com.gaadiadda.college.gatekeeper.ui.components.PillTone
+import com.gaadiadda.college.gatekeeper.ui.components.PlateDisplayBadge
+import com.gaadiadda.college.gatekeeper.ui.components.PrimaryActionButton
+import com.gaadiadda.college.gatekeeper.ui.components.SecondaryOutlinedButton
+import com.gaadiadda.college.gatekeeper.ui.components.StatusPill
+import com.gaadiadda.college.gatekeeper.ui.components.StepProgressRow
+import com.gaadiadda.college.gatekeeper.ui.components.brandTextFieldColors
 import com.gaadiadda.college.gatekeeper.ui.theme.GaadiAddaColors
+import com.gaadiadda.college.gatekeeper.ui.theme.GaadiAddaSpacing
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -135,140 +167,128 @@ private fun formatIst(iso: String): String =
     runCatching { IST_FORMATTER.format(Instant.parse(iso)) }.getOrDefault(iso)
 
 @Composable
-private fun brandTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = GaadiAddaColors.Orange,
-    unfocusedBorderColor = GaadiAddaColors.Navy,
-    focusedTextColor = GaadiAddaColors.Navy,
-    unfocusedTextColor = GaadiAddaColors.Navy,
-    focusedLabelColor = GaadiAddaColors.Navy,
-    unfocusedLabelColor = GaadiAddaColors.Navy,
-    cursorColor = GaadiAddaColors.Navy,
-)
-
-@Composable
-private fun BrandHeader(subtitle: String = "College Edition") {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Surface(color = GaadiAddaColors.White) {
-            Image(
-                painter = painterResource(id = R.drawable.ic_launcher_logo),
-                contentDescription = "GaadiAdda",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.height(38.dp).widthIn(max = 140.dp),
-            )
-        }
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = GaadiAddaColors.Navy,
-        )
-    }
-}
-
-@Composable
-private fun BrandCard(
-    highlighted: Boolean = false,
-    secondarySurface: Boolean = false,
-    content: @Composable () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (secondarySurface) GaadiAddaColors.LightGrey else GaadiAddaColors.White,
-        ),
-        border = BorderStroke(
-            width = if (highlighted) 2.dp else 1.dp,
-            color = if (highlighted) GaadiAddaColors.Orange else GaadiAddaColors.Navy,
-        ),
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            content()
-        }
-    }
-}
-
-@Composable
 fun GatekeeperLoginScreen(
     busy: Boolean,
     error: String?,
     apiBaseUrl: String,
     onLogin: (login: String, password: String) -> Unit,
 ) {
-    var login by remember { mutableStateOf("") }
+    // Username may survive rotation; password stays in memory only (never savedInstanceState).
+    var login by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(GaadiAddaColors.White)
-            .safeDrawingPadding()
+            .background(GaadiAddaColors.LightGrey)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+            .padding(GaadiAddaSpacing.Xl),
         verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        BrandHeader("College Edition")
-        Text(
-            text = "Gatekeeper Sign In",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.ExtraBold,
-            color = GaadiAddaColors.Navy,
-            modifier = Modifier.padding(top = 12.dp, bottom = 16.dp),
-        )
-        if (!error.isNullOrBlank()) {
-            BrandCard(highlighted = true, secondarySurface = true) {
-                Text("! SIGN IN ERROR", fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
-                Text(error, color = GaadiAddaColors.Navy)
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-        OutlinedTextField(
-            value = login,
-            onValueChange = { login = it },
-            label = { Text("Gatekeeper Username") },
-            singleLine = true,
-            colors = brandTextFieldColors(),
-            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        )
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            label = { Text("Password") },
-            singleLine = true,
-            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-            colors = brandTextFieldColors(),
-            trailingIcon = {
-                TextButton(onClick = { showPassword = !showPassword }) {
-                    Text(
-                        text = if (showPassword) "Hide" else "Show",
-                        color = GaadiAddaColors.Navy,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            },
-            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-        )
-        Button(
-            onClick = { onLogin(login.trim(), password) },
-            enabled = !busy && login.isNotBlank() && password.isNotBlank(),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = GaadiAddaColors.Navy,
-                contentColor = GaadiAddaColors.White,
-                disabledContainerColor = GaadiAddaColors.LightGrey,
-                disabledContentColor = GaadiAddaColors.Navy,
-            ),
+        BrandCard(
+            padding = GaadiAddaSpacing.Xxl,
+            spacing = GaadiAddaSpacing.Md,
         ) {
-            Text(if (busy) "Signing in…" else "Sign In", fontWeight = FontWeight.Bold)
+            BrandHeader(
+                subtitle = "College Edition",
+                modifier = Modifier.padding(bottom = GaadiAddaSpacing.Xs),
+            )
+            HorizontalDivider(color = GaadiAddaColors.LightGrey, thickness = 1.dp)
+
+            Text(
+                text = "Gatekeeper Sign In",
+                style = MaterialTheme.typography.headlineSmall,
+                color = GaadiAddaColors.Navy,
+                modifier = Modifier.padding(top = GaadiAddaSpacing.Xs),
+            )
+            Text(
+                text = "Authorized campus gate staff only. Sessions are verified with the server.",
+                style = MaterialTheme.typography.bodySmall,
+                color = GaadiAddaColors.Navy,
+            )
+
+            if (!error.isNullOrBlank()) {
+                BannerCard(
+                    title = "Sign In Failed",
+                    body = error,
+                    iconRes = R.drawable.ic_status_alert,
+                    highlighted = true,
+                )
+            }
+
+            OutlinedTextField(
+                value = login,
+                onValueChange = { login = it },
+                enabled = !busy,
+                label = { Text("Gatekeeper Username") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = brandTextFieldColors(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                enabled = !busy,
+                label = { Text("Password") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                colors = brandTextFieldColors(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        focus.clearFocus()
+                        if (!busy && login.isNotBlank() && password.isNotBlank()) {
+                            onLogin(login.trim(), password)
+                        }
+                    },
+                ),
+                trailingIcon = {
+                    IconButton(
+                        onClick = { showPassword = !showPassword },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                id = if (showPassword) R.drawable.ic_eye_off else R.drawable.ic_eye_on,
+                            ),
+                            contentDescription = if (showPassword) "Hide password" else "Show password",
+                            tint = GaadiAddaColors.Navy,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(modifier = Modifier.height(GaadiAddaSpacing.Xs))
+
+            PrimaryActionButton(
+                text = if (busy) "Signing In…" else "Sign In",
+                loading = busy,
+                enabled = login.isNotBlank() && password.isNotBlank(),
+                onClick = {
+                    focus.clearFocus()
+                    onLogin(login.trim(), password)
+                },
+            )
         }
-        Text(
-            text = "API: $apiBaseUrl",
-            style = MaterialTheme.typography.bodySmall,
-            color = GaadiAddaColors.Navy,
-            modifier = Modifier.padding(top = 12.dp),
+
+        Spacer(modifier = Modifier.height(GaadiAddaSpacing.Md))
+
+        StatusPill(
+            label = "API: ${apiBaseUrl.removePrefix("https://").removePrefix("http://").trimEnd('/')}",
+            tone = PillTone.OUTLINED_LIGHT,
+            iconRes = R.drawable.ic_status_cloud,
         )
     }
 }
@@ -303,447 +323,1064 @@ fun GatekeeperDashboardScreen(
 ) {
     val focus = LocalFocusManager.current
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(GaadiAddaColors.LightGrey)
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    Scaffold(
+        containerColor = GaadiAddaColors.LightGrey,
+        topBar = {
+            Surface(
+                color = GaadiAddaColors.White,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.statusBarsPadding()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = GaadiAddaSpacing.Lg, vertical = GaadiAddaSpacing.Sm),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BrandHeader(subtitle = "College Edition")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            IconButton(
+                                onClick = onLogout,
+                                enabled = !model.busy,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .semantics { contentDescription = "Sign out" },
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_status_logout),
+                                    contentDescription = "Sign out",
+                                    tint = GaadiAddaColors.Navy,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = GaadiAddaColors.Navy, thickness = 1.dp)
+                }
+            }
+        },
+        bottomBar = {
+            GatekeeperBottomBar(
+                activeScreen = model.screen,
+                pendingSyncCount = model.historySummary.pending,
+                onNavigate = {
+                    focus.clearFocus()
+                    onNavigate(it)
+                },
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = GaadiAddaSpacing.Lg, vertical = GaadiAddaSpacing.Md),
+            verticalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Md),
+        ) {
+            if (model.simulationEnabled && model.simulationAvailable) {
+                BannerCard(
+                    title = "Simulation Mode (Debug Only)",
+                    body = "Synthetic fixtures active. Scans never contact the live server or physical reader.",
+                    iconRes = R.drawable.ic_status_alert,
+                    highlighted = true,
+                )
+            }
+
+            when (model.screen) {
+                AppScreen.READER -> ReaderScreen(
+                    model = model,
+                    pairedDevices = pairedDevices,
+                    selectedDeviceMac = selectedDeviceMac,
+                    onSelectPairedDevice = onSelectPairedDevice,
+                    onRefreshPairedDevices = onRefreshPairedDevices,
+                    onTransportSelected = onTransportSelected,
+                    onConnectReader = onConnectReader,
+                    onDisconnectReader = onDisconnectReader,
+                    onToggleSimulation = onToggleSimulation,
+                    onResetSimFixtures = onResetSimFixtures,
+                )
+                AppScreen.HISTORY_SYNC -> HistorySyncScreen(
+                    model = model,
+                    onRefreshCache = onRefreshCache,
+                    onSyncNow = onSyncNow,
+                )
+                AppScreen.SETTINGS -> SettingsScreen(
+                    model = model,
+                    onSave = onUpdateSettings,
+                )
+                AppScreen.HOME -> HomeGateContent(
+                    model = model,
+                    onNavigate = onNavigate,
+                    onModeSelected = {
+                        focus.clearFocus()
+                        onModeSelected(it)
+                    },
+                    onConnectReader = onConnectReader,
+                    onRunSimScenario = onRunSimScenario,
+                    onStudentNumberChanged = onStudentNumberChanged,
+                    onSearchStudentForLink = {
+                        focus.clearFocus()
+                        onSearchStudentForLink(it)
+                    },
+                    onSelectVehicle = onSelectVehicle,
+                    onPlateMismatch = onPlateMismatch,
+                    onConfirmPhysicalPlate = onConfirmPhysicalPlate,
+                    onRetryPending = onRetryPending,
+                    onConfirmCardLink = onConfirmCardLink,
+                    onResetNextScan = onResetNextScan,
+                )
+            }
+            Spacer(modifier = Modifier.height(GaadiAddaSpacing.Sm))
+        }
+    }
+}
+
+@Composable
+private fun GatekeeperBottomBar(
+    activeScreen: AppScreen,
+    pendingSyncCount: Int,
+    onNavigate: (AppScreen) -> Unit,
+) {
+    Surface(
+        color = GaadiAddaColors.White,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        // Top bar with unchanged original logo + separate College Edition label
+        Column(modifier = Modifier.navigationBarsPadding()) {
+            HorizontalDivider(color = GaadiAddaColors.Navy, thickness = 1.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = GaadiAddaSpacing.Sm, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                BottomNavItem(
+                    label = "Home",
+                    iconRes = R.drawable.ic_nav_home,
+                    active = activeScreen == AppScreen.HOME,
+                    onClick = { onNavigate(AppScreen.HOME) },
+                    modifier = Modifier.weight(1f),
+                )
+                BottomNavItem(
+                    label = "Reader",
+                    iconRes = R.drawable.ic_nav_reader,
+                    active = activeScreen == AppScreen.READER,
+                    onClick = { onNavigate(AppScreen.READER) },
+                    modifier = Modifier.weight(1f),
+                )
+                BottomNavItem(
+                    label = "History",
+                    iconRes = R.drawable.ic_nav_history,
+                    active = activeScreen == AppScreen.HISTORY_SYNC,
+                    badgeCount = pendingSyncCount,
+                    onClick = { onNavigate(AppScreen.HISTORY_SYNC) },
+                    modifier = Modifier.weight(1f),
+                )
+                BottomNavItem(
+                    label = "Settings",
+                    iconRes = R.drawable.ic_nav_settings,
+                    active = activeScreen == AppScreen.SETTINGS,
+                    onClick = { onNavigate(AppScreen.SETTINGS) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomNavItem(
+    label: String,
+    @DrawableRes iconRes: Int,
+    active: Boolean,
+    badgeCount: Int = 0,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val description = if (badgeCount > 0) "$label, $badgeCount pending sync" else label
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .semantics {
+                role = Role.Tab
+                selected = active
+                contentDescription = description
+            }
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .width(56.dp)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (active) GaadiAddaColors.Orange else GaadiAddaColors.White),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = null,
+                    tint = GaadiAddaColors.Navy,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (badgeCount > 0) {
+                Surface(
+                    color = GaadiAddaColors.Navy,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 2.dp),
+                ) {
+                    Text(
+                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        color = GaadiAddaColors.White,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Bold,
+            color = GaadiAddaColors.Navy,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun HomeGateContent(
+    model: GatekeeperScreenModel,
+    onNavigate: (AppScreen) -> Unit,
+    onModeSelected: (GateMode) -> Unit,
+    onConnectReader: () -> Unit,
+    onRunSimScenario: (SimScenario) -> Unit,
+    onStudentNumberChanged: (String) -> Unit,
+    onSearchStudentForLink: (String) -> Unit,
+    onSelectVehicle: (EligibleVehicle) -> Unit,
+    onPlateMismatch: () -> Unit,
+    onConfirmPhysicalPlate: () -> Unit,
+    onRetryPending: () -> Unit,
+    onConfirmCardLink: () -> Unit,
+    onResetNextScan: () -> Unit,
+) {
+    // 1. Live gate & connection strip
+    BrandCard(padding = GaadiAddaSpacing.Md, spacing = GaadiAddaSpacing.Sm) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BrandHeader("College Edition")
-            TextButton(onClick = onLogout, enabled = !model.busy) {
-                Text("Sign Out", color = GaadiAddaColors.Navy, fontWeight = FontWeight.Bold)
-            }
-        }
-
-        // Secondary navigation bar (Home, Reader, History & Sync, Settings)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(
-                AppScreen.HOME to "Home",
-                AppScreen.READER to "Reader",
-                AppScreen.HISTORY_SYNC to "History",
-                AppScreen.SETTINGS to "Settings",
-            ).forEach { (scr, label) ->
-                val active = model.screen == scr
-                OutlinedButton(
-                    onClick = { onNavigate(scr) },
-                    contentPadding = PaddingValues(horizontal = 4.dp),
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    border = BorderStroke(
-                        if (active) 2.dp else 1.dp,
-                        if (active) GaadiAddaColors.Orange else GaadiAddaColors.Navy,
-                    ),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (active) GaadiAddaColors.Orange else GaadiAddaColors.White,
-                        contentColor = GaadiAddaColors.Navy,
-                    ),
-                ) {
-                    Text(label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
-
-        if (model.simulationEnabled && model.simulationAvailable) {
-            BrandCard(highlighted = true, secondarySurface = false) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "! SIMULATION MODE (DEBUG ONLY — SYNTHETIC DATA)",
+                    text = "Assigned Gate",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = GaadiAddaColors.Navy,
+                )
+                Text(
+                    text = model.gateId.take(13).ifBlank { "Unassigned" },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.ExtraBold,
                     color = GaadiAddaColors.Navy,
-                )
-                Text(
-                    "Simulated scans never contact the live server or physical reader.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = GaadiAddaColors.Navy,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            Text(
+                text = model.staffLogin,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold,
+                color = GaadiAddaColors.Navy,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
-        when (model.screen) {
-            AppScreen.READER -> ReaderScreen(
-                model = model,
-                pairedDevices = pairedDevices,
-                selectedDeviceMac = selectedDeviceMac,
-                onSelectPairedDevice = onSelectPairedDevice,
-                onRefreshPairedDevices = onRefreshPairedDevices,
-                onTransportSelected = onTransportSelected,
-                onConnectReader = onConnectReader,
-                onDisconnectReader = onDisconnectReader,
-                onToggleSimulation = onToggleSimulation,
-                onResetSimFixtures = onResetSimFixtures,
+        val readerConnected = model.readerStatus.state == ReaderConnectionState.CONNECTED
+        val readerConnecting = model.readerStatus.state == ReaderConnectionState.CONNECTING
+        val readerLabel = when (model.readerStatus.state) {
+            ReaderConnectionState.CONNECTED -> "Reader OK"
+            ReaderConnectionState.CONNECTING -> "Connecting"
+            ReaderConnectionState.ERROR -> "Reader Err"
+            ReaderConnectionState.DISCONNECTED -> "No Reader"
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            StatusPill(
+                label = readerLabel,
+                tone = when {
+                    readerConnected -> PillTone.NAVY_SOLID
+                    readerConnecting -> PillTone.ORANGE_ACCENT
+                    else -> PillTone.OUTLINED_LIGHT
+                },
+                iconRes = if (readerConnected) R.drawable.ic_status_check else R.drawable.ic_nav_reader,
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { onNavigate(AppScreen.READER) },
             )
-            AppScreen.HISTORY_SYNC -> HistorySyncScreen(
-                model = model,
-                onRefreshCache = onRefreshCache,
-                onSyncNow = onSyncNow,
+            StatusPill(
+                label = if (model.apiOnline) "API Online" else "API Offline",
+                tone = if (model.apiOnline) PillTone.NAVY_SOLID else PillTone.ORANGE_ACCENT,
+                iconRes = if (model.apiOnline) R.drawable.ic_status_cloud else R.drawable.ic_status_alert,
+                modifier = Modifier.weight(1f),
             )
-            AppScreen.SETTINGS -> SettingsScreen(
-                model = model,
-                onSave = onUpdateSettings,
+            StatusPill(
+                label = "${model.historySummary.pending} Pending",
+                tone = if (model.historySummary.pending > 0) PillTone.ORANGE_ACCENT else PillTone.OUTLINED_LIGHT,
+                iconRes = R.drawable.ic_status_sync,
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { onNavigate(AppScreen.HISTORY_SYNC) },
             )
-            AppScreen.HOME -> {
-                // Status summary strip: Gate, Reader, API, Pending Sync
-                BrandCard {
-                    Text(
-                        text = "Gate: ${model.gateId.take(8)}…  •  Operator: ${model.staffLogin}",
-                        fontWeight = FontWeight.Bold,
-                        color = GaadiAddaColors.Navy,
-                    )
-                    val readerIcon = when (model.readerStatus.state) {
-                        ReaderConnectionState.CONNECTED -> "● CONNECTED"
-                        ReaderConnectionState.CONNECTING -> "◐ CONNECTING"
-                        ReaderConnectionState.ERROR -> "✕ ERROR"
-                        ReaderConnectionState.DISCONNECTED -> "○ DISCONNECTED"
-                    }
-                    Text(
-                        text = "Reader (${model.transportKind.label}): $readerIcon",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = GaadiAddaColors.Navy,
-                    )
-                    Text(
-                        text = "API: ${if (model.apiOnline) "● ONLINE" else "○ OFFLINE"}  •  Pending Sync: ${model.historySummary.pending}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = GaadiAddaColors.Navy,
-                    )
-                }
+        }
+    }
 
-                if (!model.errorBanner.isNullOrBlank()) {
-                    BrandCard(highlighted = true, secondarySurface = true) {
-                        Text("! ${model.errorBanner}", fontWeight = FontWeight.Bold, color = GaadiAddaColors.Navy)
-                        if (model.pendingSubmission != null && !model.busy) {
-                            Button(
-                                onClick = onRetryPending,
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = GaadiAddaColors.Orange,
-                                    contentColor = GaadiAddaColors.Navy,
-                                ),
-                            ) {
-                                Text("↻ Retry Same Request (Same Event ID)", fontWeight = FontWeight.Bold)
-                            }
-                            TextButton(onClick = onResetNextScan) {
-                                Text("Cancel uncertain result", color = GaadiAddaColors.Navy)
-                            }
-                        }
-                    }
+    // 2. Banners (Error / Retry Frozen Request / Status)
+    if (!model.errorBanner.isNullOrBlank()) {
+        BannerCard(
+            title = if (model.pendingSubmission != null) "Result Unknown" else "Action Needed",
+            body = model.errorBanner,
+            iconRes = R.drawable.ic_status_alert,
+            highlighted = true,
+        ) {
+            if (model.pendingSubmission != null && !model.busy) {
+                AccentActionButton(
+                    text = "Retry Same Request (Same Event ID)",
+                    iconRes = R.drawable.ic_status_sync,
+                    onClick = onRetryPending,
+                )
+                TextButton(
+                    onClick = onResetNextScan,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Cancel uncertain result", color = GaadiAddaColors.Navy, fontWeight = FontWeight.Bold)
                 }
-                if (!model.statusBanner.isNullOrBlank()) {
-                    BrandCard(secondarySurface = true) {
-                        Text("● ${model.statusBanner}", fontWeight = FontWeight.SemiBold, color = GaadiAddaColors.Navy)
-                    }
-                }
+            }
+        }
+    }
 
-                // Three prominent primary actions: ENTRY, EXIT, LINK RFID
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        GateMode.ENTRY to "Entry",
-                        GateMode.EXIT to "Exit",
-                        GateMode.LINK to "Link RFID",
-                    ).forEach { (m, label) ->
-                        val selected = model.mode == m
-                        Button(
-                            onClick = { focus.clearFocus(); onModeSelected(m) },
-                            enabled = !model.busy,
-                            contentPadding = PaddingValues(horizontal = 4.dp),
-                            border = BorderStroke(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = GaadiAddaColors.Navy,
-                            ),
-                            modifier = Modifier.weight(1f).height(54.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selected) GaadiAddaColors.Orange else GaadiAddaColors.Navy,
-                                contentColor = if (selected) GaadiAddaColors.Navy else GaadiAddaColors.White,
-                                disabledContainerColor = GaadiAddaColors.LightGrey,
-                                disabledContentColor = GaadiAddaColors.Navy,
-                            ),
-                        ) {
-                            Text(if (selected) "● $label" else label, fontWeight = FontWeight.ExtraBold)
-                        }
-                    }
-                }
+    if (!model.statusBanner.isNullOrBlank()) {
+        BannerCard(
+            title = model.statusBanner,
+            iconRes = R.drawable.ic_status_check,
+            highlighted = false,
+        )
+    }
 
-                // LINK RFID FLOW
-                if (model.mode == GateMode.LINK && model.uiState !in setOf(GateUiState.AUTHORIZED, GateUiState.DENIED)) {
-                    BrandCard {
-                        Text("Link RFID Card (Online Only)", fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
-                        OutlinedTextField(
-                            value = model.studentNumberInput,
-                            onValueChange = onStudentNumberChanged,
-                            enabled = !model.busy,
-                            label = { Text("Exact Student ID") },
-                            singleLine = true,
-                            colors = brandTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth(),
+    // 3. Prominent 3-tile mode selector (Entry, Exit, Link RFID)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
+    ) {
+        ModeTile(
+            label = "Entry",
+            iconRes = R.drawable.ic_mode_entry,
+            selected = model.mode == GateMode.ENTRY,
+            enabled = !model.busy,
+            onClick = { onModeSelected(GateMode.ENTRY) },
+            modifier = Modifier.weight(1f),
+        )
+        ModeTile(
+            label = "Exit",
+            iconRes = R.drawable.ic_mode_exit,
+            selected = model.mode == GateMode.EXIT,
+            enabled = !model.busy,
+            onClick = { onModeSelected(GateMode.EXIT) },
+            modifier = Modifier.weight(1f),
+        )
+        ModeTile(
+            label = "Link RFID",
+            iconRes = R.drawable.ic_mode_link,
+            selected = model.mode == GateMode.LINK,
+            enabled = !model.busy,
+            onClick = { onModeSelected(GateMode.LINK) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+
+    // 4. Active workflow area
+    if (model.mode == GateMode.LINK && model.uiState !in setOf(GateUiState.AUTHORIZED, GateUiState.DENIED)) {
+        LinkRfidCard(
+            model = model,
+            onStudentNumberChanged = onStudentNumberChanged,
+            onSearchStudentForLink = onSearchStudentForLink,
+            onConnectReader = onConnectReader,
+            onConfirmCardLink = onConfirmCardLink,
+            onResetNextScan = onResetNextScan,
+        )
+    } else {
+        when (model.uiState) {
+            GateUiState.AUTHORIZED, GateUiState.DENIED, GateUiState.PROVISIONAL_ENTRY -> {
+                DecisionResultCard(
+                    model = model,
+                    onResetNextScan = onResetNextScan,
+                )
+            }
+            GateUiState.PLATE_CHOICE -> {
+                PlateChoiceCard(
+                    model = model,
+                    onSelectVehicle = onSelectVehicle,
+                    onResetNextScan = onResetNextScan,
+                )
+            }
+            GateUiState.CONFIRM_PHYSICAL -> {
+                ConfirmPhysicalCard(
+                    model = model,
+                    onConfirmPhysicalPlate = onConfirmPhysicalPlate,
+                    onPlateMismatch = onPlateMismatch,
+                    onResetNextScan = onResetNextScan,
+                )
+            }
+            GateUiState.RESOLVING, GateUiState.SUBMITTING -> {
+                BrandCard(padding = GaadiAddaSpacing.Xxl, spacing = GaadiAddaSpacing.Md) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Md),
+                    ) {
+                        CircularProgressIndicator(
+                            color = GaadiAddaColors.Navy,
+                            trackColor = GaadiAddaColors.LightGrey,
+                            strokeWidth = 4.dp,
+                            modifier = Modifier.size(44.dp),
                         )
-                        Button(
-                            onClick = { focus.clearFocus(); onSearchStudentForLink(model.studentNumberInput.trim()) },
-                            enabled = !model.busy && model.studentNumberInput.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = GaadiAddaColors.Navy,
-                                contentColor = GaadiAddaColors.White,
-                            ),
-                        ) { Text(if (model.busy && model.linkStudent == null) "Searching…" else "Find Student") }
-
-                        model.linkStudent?.let { st ->
-                            HorizontalDivider(color = GaadiAddaColors.Navy)
-                            Text("Name: ${st.fullName}", fontWeight = FontWeight.Bold, color = GaadiAddaColors.Navy)
-                            Text("ID: ${st.studentNumber}", color = GaadiAddaColors.Navy)
-                            Text("Department: ${st.department} • Branch: ${st.branch}", color = GaadiAddaColors.Navy)
-                            Text("Year ${st.academicYear} • Semester ${st.semester}", color = GaadiAddaColors.Navy)
-                            Text("Status: ${st.status} • Card Linked: ${if (st.cardLinked) "YES" else "NO"}", fontWeight = FontWeight.Bold, color = GaadiAddaColors.Navy)
-
-                            if (!model.canLink) {
-                                Text(
-                                    if (st.cardLinked) "✕ Already linked. Admin required for replacement."
-                                    else "✕ Account not eligible for linking.",
-                                    fontWeight = FontWeight.Bold,
-                                    color = GaadiAddaColors.Navy,
-                                )
-                            } else if (model.linkCardUidPending) {
-                                BrandCard(highlighted = true, secondarySurface = true) {
-                                    Text(
-                                        "● Card UID Received from HC-05",
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = GaadiAddaColors.Navy,
-                                    )
-                                    Text(
-                                        text = model.linkCapturedUidHex ?: "—",
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = GaadiAddaColors.Navy,
-                                    )
-                                    Text(
-                                        "Verify the physical college ID matches ${st.fullName} (${st.studentNumber}) before binding.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = GaadiAddaColors.Navy,
-                                    )
-                                }
-                                Button(
-                                    onClick = onConfirmCardLink,
-                                    enabled = !model.busy,
-                                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = GaadiAddaColors.Orange,
-                                        contentColor = GaadiAddaColors.Navy,
-                                    ),
-                                ) {
-                                    Text(
-                                        if (model.busy) "Binding Card…" else "✓ Bind Card to ${st.studentNumber}",
-                                        fontWeight = FontWeight.ExtraBold,
-                                    )
-                                }
-                                TextButton(onClick = onResetNextScan, enabled = !model.busy) {
-                                    Text("Cancel / Scan Another Card", color = GaadiAddaColors.Navy)
-                                }
-                            } else if (!model.simulationEnabled && model.readerStatus.state != ReaderConnectionState.CONNECTED) {
-                                Text(
-                                    "○ Reader not connected: ${model.readerStatus.message}",
-                                    fontWeight = FontWeight.Bold,
-                                    color = GaadiAddaColors.Navy,
-                                )
-                                Button(
-                                    onClick = onConnectReader,
-                                    enabled = !model.busy && model.readerStatus.state != ReaderConnectionState.CONNECTING,
-                                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = GaadiAddaColors.Navy,
-                                        contentColor = GaadiAddaColors.White,
-                                    ),
-                                ) {
-                                    Text(
-                                        if (model.readerStatus.state == ReaderConnectionState.CONNECTING) "Connecting…" else "Connect Reader",
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
+                        Text(
+                            text = if (model.uiState == GateUiState.SUBMITTING) {
+                                "Submitting ${model.mode.name} to Server…"
                             } else {
-                                Text("◷ Present the student's college ID card to the reader…", fontWeight = FontWeight.SemiBold, color = GaadiAddaColors.Navy)
-                                if (!model.simulationEnabled) {
-                                    Text(
-                                        "Reader: ${model.readerStatus.message}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = GaadiAddaColors.Navy,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    // ENTRY / EXIT FLOW
-                    when (model.uiState) {
-                        GateUiState.AUTHORIZED, GateUiState.DENIED, GateUiState.PROVISIONAL_ENTRY -> {
-                            val d = model.decisionDisplay
-                            val icon = when (model.uiState) {
-                                GateUiState.AUTHORIZED -> "✓"
-                                GateUiState.DENIED -> "✕"
-                                else -> "!"
-                            }
-                            BrandCard(highlighted = model.uiState != GateUiState.AUTHORIZED) {
-                                if (d?.simulated == true) {
-                                    Text("[SIMULATED RESULT]", fontWeight = FontWeight.Bold, color = GaadiAddaColors.Navy)
-                                }
-                                Text(
-                                    text = "$icon ${model.decisionLabel ?: model.uiState.name}",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = GaadiAddaColors.Navy,
-                                )
-                                Text("Direction: ${(d?.direction ?: model.mode).name}", fontWeight = FontWeight.Bold, color = GaadiAddaColors.Navy)
-                                Text("Plate: ${d?.plateDisplay ?: model.lastPlateDisplay ?: "—"}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
-                                Text("Reason: ${d?.reasonText ?: model.reasonCode ?: "OK"}", color = GaadiAddaColors.Navy)
-                                if (d != null) {
-                                    Text("Time: ${formatIst(d.serverTimeIso)}", style = MaterialTheme.typography.bodySmall, color = GaadiAddaColors.Navy)
-                                }
-                                Button(
-                                    onClick = onResetNextScan,
-                                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = GaadiAddaColors.Navy,
-                                        contentColor = GaadiAddaColors.White,
-                                    ),
-                                ) { Text("Next Scan", fontWeight = FontWeight.Bold) }
-                            }
-                        }
-
-                        GateUiState.PLATE_CHOICE -> {
-                            val student = model.resolvedStudent
-                            BrandCard {
-                                Text("✓ Card Resolved (${if (model.lastScanSimulated) "SIMULATION" else "SERVER"})", fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
-                                Text("${student?.fullName ?: "Student"} (${student?.studentNumber ?: "—"})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = GaadiAddaColors.Navy)
-                                if (model.eligibleVehicles.isEmpty()) {
-                                    Text("✕ Zero eligible plates available. Submission blocked.", fontWeight = FontWeight.Bold, color = GaadiAddaColors.Navy)
-                                } else {
-                                    Text("Select the physical vehicle plate at the gate:", color = GaadiAddaColors.Navy)
-                                    model.eligibleVehicles.forEach { v ->
-                                        val lockLabel = if (v.exitLocked) "■ LOCKED" else "○ UNLOCKED"
-                                        val visitLabel = if (v.hasOpenVisit) "● INSIDE" else "○ OUTSIDE"
-                                        val ownerLabel = if (v.accessType == "OWNER") "Owned" else "Shared"
-                                        Button(
-                                            onClick = { onSelectVehicle(v) },
-                                            modifier = Modifier.fillMaxWidth().height(60.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = GaadiAddaColors.Navy,
-                                                contentColor = GaadiAddaColors.White,
-                                            ),
-                                        ) {
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Text(v.plateDisplay, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                                                Text("$ownerLabel • $lockLabel • $visitLabel", style = MaterialTheme.typography.labelSmall)
-                                            }
-                                        }
-                                    }
-                                }
-                                OutlinedButton(
-                                    onClick = onResetNextScan,
-                                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                                    border = BorderStroke(1.dp, GaadiAddaColors.Navy),
-                                ) { Text("Cancel / Scan Again", color = GaadiAddaColors.Navy, fontWeight = FontWeight.Bold) }
-                            }
-                        }
-
-                        GateUiState.CONFIRM_PHYSICAL -> {
-                            val v = model.selectedVehicle
-                            BrandCard(highlighted = true) {
-                                Text("Confirm Physical Plate Match", fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
-                                Text(v?.plateDisplay ?: "—", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
-                                Text("${model.resolvedStudent?.fullName ?: ""} (${model.resolvedStudent?.studentNumber ?: ""})", color = GaadiAddaColors.Navy)
-                                Text("Mode: ${model.mode.name} • Access: ${if (v?.accessType == "OWNER") "Owned" else "Shared"}", color = GaadiAddaColors.Navy)
-                                if (v?.exitLocked == true && model.mode == GateMode.EXIT) {
-                                    Text("! EXIT LOCKED: Vehicle cannot exit even for owner. Server will DENY.", fontWeight = FontWeight.Bold, color = GaadiAddaColors.Navy)
-                                }
-                                Button(
-                                    onClick = onConfirmPhysicalPlate,
-                                    enabled = !model.busy,
-                                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = GaadiAddaColors.Orange,
-                                        contentColor = GaadiAddaColors.Navy,
-                                    ),
-                                ) {
-                                    Text(if (model.busy) "Submitting…" else "✓ Confirm & Submit ${model.mode.name}", fontWeight = FontWeight.ExtraBold)
-                                }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = onPlateMismatch,
-                                        enabled = !model.busy,
-                                        modifier = Modifier.weight(1f).height(48.dp),
-                                        border = BorderStroke(1.dp, GaadiAddaColors.Navy),
-                                    ) { Text("✕ Plate Mismatch", color = GaadiAddaColors.Navy, fontWeight = FontWeight.Bold) }
-                                    OutlinedButton(
-                                        onClick = onResetNextScan,
-                                        enabled = !model.busy,
-                                        modifier = Modifier.weight(1f).height(48.dp),
-                                        border = BorderStroke(1.dp, GaadiAddaColors.Navy),
-                                    ) { Text("Cancel", color = GaadiAddaColors.Navy, fontWeight = FontWeight.Bold) }
-                                }
-                            }
-                        }
-
-                        else -> {
-                            BrandCard {
-                                Text(
-                                    text = when {
-                                        model.busy -> "◷ Processing scan…"
-                                        model.simulationEnabled -> "● Ready — choose a debug scenario below"
-                                        model.readerStatus.state != ReaderConnectionState.CONNECTED -> "○ Connect reader in Reader tab to scan"
-                                        else -> "● Ready (${model.mode.name}) — tap college ID card"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = GaadiAddaColors.Navy,
-                                )
-                                Text(
-                                    text = "Mode stays fixed until you change it. A scan never submits a visit automatically.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = GaadiAddaColors.Navy,
-                                )
-                                if (!model.simulationEnabled && model.readerStatus.state != ReaderConnectionState.CONNECTED && !model.busy) {
-                                    Button(
-                                        onClick = onConnectReader,
-                                        enabled = model.readerStatus.state != ReaderConnectionState.CONNECTING,
-                                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = GaadiAddaColors.Navy,
-                                            contentColor = GaadiAddaColors.White,
-                                        ),
-                                    ) {
-                                        Text(
-                                            if (model.readerStatus.state == ReaderConnectionState.CONNECTING) "Connecting…" else "Connect Reader",
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                                "Resolving Card with Server…"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = GaadiAddaColors.Navy,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = "Please wait. Duplicate scans are blocked while processing.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = GaadiAddaColors.Navy,
+                            textAlign = TextAlign.Center,
+                        )
                     }
                 }
+            }
+            else -> {
+                ReadyToScanCard(
+                    model = model,
+                    onConnectReader = onConnectReader,
+                )
+            }
+        }
+    }
 
-                // Debug-only simulation fixture panel (completely absent in release builds!)
-                if (model.simulationAvailable && model.simulationEnabled) {
-                    BrandCard(highlighted = true, secondarySurface = true) {
-                        Text("DEBUG SIMULATOR SCENARIOS", fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
-                        model.simScenarios.forEach { sc ->
-                            OutlinedButton(
-                                onClick = { onRunSimScenario(sc) },
-                                enabled = !model.busy,
-                                modifier = Modifier.fillMaxWidth(),
-                                border = BorderStroke(1.dp, GaadiAddaColors.Navy),
-                            ) {
-                                Text(sc.label, color = GaadiAddaColors.Navy, fontWeight = FontWeight.SemiBold)
-                            }
+    // 5. Debug-only simulation fixtures (never compiled into release APKs)
+    if (model.simulationAvailable && model.simulationEnabled) {
+        BrandCard(highlighted = true, secondarySurface = true) {
+            StatusPill(
+                label = "DEBUG SIMULATOR SCENARIOS",
+                tone = PillTone.ORANGE_ACCENT,
+                iconRes = R.drawable.ic_status_alert,
+            )
+            model.simScenarios.forEach { sc ->
+                SecondaryOutlinedButton(
+                    text = sc.label,
+                    enabled = !model.busy,
+                    height = 46.dp,
+                    onClick = { onRunSimScenario(sc) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeTile(
+    label: String,
+    @DrawableRes iconRes: Int,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg = when {
+        !enabled -> GaadiAddaColors.LightGrey
+        selected -> GaadiAddaColors.Orange
+        else -> GaadiAddaColors.Navy
+    }
+    val fg = when {
+        !enabled -> GaadiAddaColors.Navy
+        selected -> GaadiAddaColors.Navy
+        else -> GaadiAddaColors.White
+    }
+    Surface(
+        modifier = modifier
+            .height(72.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics {
+                role = Role.RadioButton
+                this.selected = selected
+            },
+        color = bg,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(
+            width = if (selected) 2.5.dp else 1.dp,
+            color = GaadiAddaColors.Navy,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = fg,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReadyToScanCard(
+    model: GatekeeperScreenModel,
+    onConnectReader: () -> Unit,
+) {
+    val readerReady = model.readerStatus.state == ReaderConnectionState.CONNECTED
+    val readerConnecting = model.readerStatus.state == ReaderConnectionState.CONNECTING
+    BrandCard(padding = GaadiAddaSpacing.Xxl, spacing = GaadiAddaSpacing.Md) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
+        ) {
+            IconCircleBadge(
+                iconRes = when {
+                    model.simulationEnabled -> R.drawable.ic_status_alert
+                    readerReady -> R.drawable.ic_card_rfid
+                    else -> R.drawable.ic_nav_reader
+                },
+                containerColor = if (readerReady) GaadiAddaColors.Orange else GaadiAddaColors.LightGrey,
+                iconTint = GaadiAddaColors.Navy,
+                borderColor = GaadiAddaColors.Navy,
+                size = 68.dp,
+                iconSize = 32.dp,
+            )
+            Text(
+                text = when {
+                    model.busy -> "Processing scan…"
+                    model.simulationEnabled -> "Choose a Debug Scenario"
+                    !readerReady -> "Reader Disconnected"
+                    else -> "Ready for ${if (model.mode == GateMode.EXIT) "Exit" else "Entry"} Scan"
+                },
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = GaadiAddaColors.Navy,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = when {
+                    model.simulationEnabled -> "Select a synthetic scenario below to test the gate flow."
+                    !readerReady -> "Connect the Bluetooth RFID reader to start scanning student ID cards."
+                    else -> "Ask the student to tap their college ID card. Mode stays fixed until you switch it."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = GaadiAddaColors.Navy,
+                textAlign = TextAlign.Center,
+            )
+            if (!model.simulationEnabled && !readerReady && !model.busy) {
+                Spacer(modifier = Modifier.height(GaadiAddaSpacing.Xs))
+                PrimaryActionButton(
+                    text = if (readerConnecting) "Connecting Reader…" else "Connect Reader",
+                    loading = readerConnecting,
+                    iconRes = R.drawable.ic_nav_reader,
+                    onClick = onConnectReader,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinkRfidCard(
+    model: GatekeeperScreenModel,
+    onStudentNumberChanged: (String) -> Unit,
+    onSearchStudentForLink: (String) -> Unit,
+    onConnectReader: () -> Unit,
+    onConfirmCardLink: () -> Unit,
+    onResetNextScan: () -> Unit,
+) {
+    val activeStep = when {
+        model.linkCardUidPending -> 2
+        model.canLink -> 1
+        else -> 0
+    }
+    BrandCard(spacing = GaadiAddaSpacing.Md) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Link RFID Card",
+                style = MaterialTheme.typography.titleLarge,
+                color = GaadiAddaColors.Navy,
+            )
+            StatusPill(
+                label = "ONLINE ONLY",
+                tone = PillTone.OUTLINED_LIGHT,
+                iconRes = R.drawable.ic_status_cloud,
+            )
+        }
+
+        StepProgressRow(
+            steps = listOf("Find ID", "Tap Card", "Bind"),
+            activeIndex = activeStep,
+        )
+
+        OutlinedTextField(
+            value = model.studentNumberInput,
+            onValueChange = onStudentNumberChanged,
+            enabled = !model.busy,
+            label = { Text("Exact Student ID") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = brandTextFieldColors(),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = {
+                    if (!model.busy && model.studentNumberInput.isNotBlank()) {
+                        onSearchStudentForLink(model.studentNumberInput.trim())
+                    }
+                },
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        PrimaryActionButton(
+            text = if (model.busy && model.linkStudent == null) "Searching…" else "Find Student",
+            loading = model.busy && model.linkStudent == null,
+            enabled = model.studentNumberInput.isNotBlank(),
+            onClick = { onSearchStudentForLink(model.studentNumberInput.trim()) },
+        )
+
+        model.linkStudent?.let { st ->
+            HorizontalDivider(color = GaadiAddaColors.Navy, thickness = 1.dp)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = st.fullName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = GaadiAddaColors.Navy,
+                    modifier = Modifier.weight(1f),
+                )
+                StatusPill(
+                    label = if (st.cardLinked) "LINKED" else "UNLINKED",
+                    tone = if (st.cardLinked) PillTone.NAVY_SOLID else PillTone.ORANGE_ACCENT,
+                    iconRes = if (st.cardLinked) R.drawable.ic_status_check else R.drawable.ic_card_rfid,
+                )
+            }
+
+            DetailRow("Student ID", st.studentNumber)
+            DetailRow("Department / Branch", "${st.department} • ${st.branch}")
+            DetailRow("Year / Semester", "Year ${st.academicYear} • Sem ${st.semester}")
+            DetailRow("Account Status", st.status)
+
+            if (!model.canLink) {
+                BannerCard(
+                    title = if (st.cardLinked) "Card Already Linked" else "Not Eligible for Linking",
+                    body = if (st.cardLinked) {
+                        "Admin approval is required to replace an already linked RFID card."
+                    } else {
+                        "This student account cannot be linked right now."
+                    },
+                    iconRes = R.drawable.ic_status_close,
+                    highlighted = true,
+                )
+            } else if (model.linkCardUidPending) {
+                BrandCard(
+                    highlighted = true,
+                    secondarySurface = true,
+                    padding = GaadiAddaSpacing.Md,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_card_rfid),
+                            contentDescription = null,
+                            tint = GaadiAddaColors.Navy,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = "Card UID Received from Reader",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = GaadiAddaColors.Navy,
+                        )
+                    }
+                    Surface(
+                        color = GaadiAddaColors.White,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.5.dp, GaadiAddaColors.Navy),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = model.linkCapturedUidHex ?: "—",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 22.sp,
+                            letterSpacing = 2.sp,
+                            color = GaadiAddaColors.Navy,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 12.dp, horizontal = 10.dp),
+                        )
+                    }
+                    Text(
+                        text = "Verify the physical college ID matches ${st.fullName} (${st.studentNumber}) before binding.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = GaadiAddaColors.Navy,
+                    )
+                }
+
+                AccentActionButton(
+                    text = if (model.busy) "Binding Card…" else "Bind Card to ${st.studentNumber}",
+                    loading = model.busy,
+                    iconRes = R.drawable.ic_mode_link,
+                    onClick = onConfirmCardLink,
+                )
+                SecondaryOutlinedButton(
+                    text = "Cancel / Scan Another Card",
+                    enabled = !model.busy,
+                    onClick = onResetNextScan,
+                )
+            } else if (!model.simulationEnabled && model.readerStatus.state != ReaderConnectionState.CONNECTED) {
+                BannerCard(
+                    title = "Reader Not Connected",
+                    body = model.readerStatus.message,
+                    iconRes = R.drawable.ic_nav_reader,
+                    highlighted = false,
+                )
+                PrimaryActionButton(
+                    text = if (model.readerStatus.state == ReaderConnectionState.CONNECTING) "Connecting…" else "Connect Reader",
+                    loading = model.readerStatus.state == ReaderConnectionState.CONNECTING,
+                    iconRes = R.drawable.ic_nav_reader,
+                    onClick = onConnectReader,
+                )
+            } else {
+                BrandCard(
+                    secondarySurface = true,
+                    padding = GaadiAddaSpacing.Md,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        IconCircleBadge(
+                            iconRes = R.drawable.ic_card_rfid,
+                            containerColor = GaadiAddaColors.Orange,
+                            size = 44.dp,
+                            iconSize = 22.dp,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tap Student's College ID Card",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = GaadiAddaColors.Navy,
+                            )
+                            Text(
+                                text = if (model.simulationEnabled) {
+                                    "Simulation mode ready."
+                                } else {
+                                    model.readerStatus.message
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = GaadiAddaColors.Navy,
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlateChoiceCard(
+    model: GatekeeperScreenModel,
+    onSelectVehicle: (EligibleVehicle) -> Unit,
+    onResetNextScan: () -> Unit,
+) {
+    val student = model.resolvedStudent
+    BrandCard(spacing = GaadiAddaSpacing.Md) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StatusPill(
+                label = if (model.lastScanSimulated) "SIMULATION" else "CARD VERIFIED",
+                tone = if (model.lastScanSimulated) PillTone.ORANGE_ACCENT else PillTone.NAVY_SOLID,
+                iconRes = R.drawable.ic_status_check,
+            )
+            StatusPill(
+                label = model.mode.name,
+                tone = PillTone.OUTLINED_LIGHT,
+                iconRes = if (model.mode == GateMode.EXIT) R.drawable.ic_mode_exit else R.drawable.ic_mode_entry,
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = student?.fullName ?: "Student",
+                style = MaterialTheme.typography.titleLarge,
+                color = GaadiAddaColors.Navy,
+            )
+            Text(
+                text = "ID: ${student?.studentNumber ?: "—"}",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                color = GaadiAddaColors.Navy,
+            )
+        }
+
+        if (model.eligibleVehicles.isEmpty()) {
+            BannerCard(
+                title = "No Eligible Vehicles",
+                body = "Zero registered or shared plates are available for this card. Submission is blocked.",
+                iconRes = R.drawable.ic_status_close,
+                highlighted = true,
+            )
+        } else {
+            Text(
+                text = "Tap the physical plate visible at the gate:",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold,
+                color = GaadiAddaColors.Navy,
+            )
+            model.eligibleVehicles.forEach { v ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onSelectVehicle(v) }
+                        .semantics { role = Role.Button },
+                    color = GaadiAddaColors.LightGrey,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.5.dp, GaadiAddaColors.Navy),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(GaadiAddaSpacing.Md),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PlateDisplayBadge(plate = v.plateDisplay, large = false)
+                            StatusPill(
+                                label = if (v.accessType == "OWNER") "OWNED" else "SHARED",
+                                tone = if (v.accessType == "OWNER") PillTone.NAVY_SOLID else PillTone.ORANGE_ACCENT,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StatusPill(
+                                label = if (v.exitLocked) "LOCKED" else "UNLOCKED",
+                                tone = if (v.exitLocked) PillTone.ORANGE_ACCENT else PillTone.OUTLINED_LIGHT,
+                                iconRes = if (v.exitLocked) R.drawable.ic_status_lock else R.drawable.ic_status_unlock,
+                            )
+                            StatusPill(
+                                label = if (v.hasOpenVisit) "INSIDE" else "OUTSIDE",
+                                tone = PillTone.OUTLINED_LIGHT,
+                                iconRes = if (v.hasOpenVisit) R.drawable.ic_mode_entry else R.drawable.ic_mode_exit,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        SecondaryOutlinedButton(
+            text = "Cancel / Scan Again",
+            onClick = onResetNextScan,
+        )
+    }
+}
+
+@Composable
+private fun ConfirmPhysicalCard(
+    model: GatekeeperScreenModel,
+    onConfirmPhysicalPlate: () -> Unit,
+    onPlateMismatch: () -> Unit,
+    onResetNextScan: () -> Unit,
+) {
+    val v = model.selectedVehicle
+    BrandCard(highlighted = true, spacing = GaadiAddaSpacing.Md) {
+        Text(
+            text = "Confirm Physical Plate Match",
+            style = MaterialTheme.typography.titleLarge,
+            color = GaadiAddaColors.Navy,
+        )
+        Text(
+            text = "Compare this record directly against the vehicle at the gate before confirming.",
+            style = MaterialTheme.typography.bodySmall,
+            color = GaadiAddaColors.Navy,
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = GaadiAddaSpacing.Xs),
+            contentAlignment = Alignment.Center,
+        ) {
+            PlateDisplayBadge(plate = v?.plateDisplay ?: "—", large = true)
+        }
+
+        DetailRow("Driver", "${model.resolvedStudent?.fullName ?: "—"} (${model.resolvedStudent?.studentNumber ?: "—"})")
+        DetailRow("Direction", model.mode.name)
+        DetailRow("Access", if (v?.accessType == "OWNER") "Owned" else "Shared")
+
+        if (v?.exitLocked == true && model.mode == GateMode.EXIT) {
+            BannerCard(
+                title = "Exit Locked by Owner",
+                body = "Locked vehicles cannot exit, even for the owner. No gatekeeper override. Server will DENY.",
+                iconRes = R.drawable.ic_status_lock,
+                highlighted = true,
+            )
+        }
+
+        AccentActionButton(
+            text = if (model.busy) "Submitting…" else "Confirm & Submit ${model.mode.name}",
+            loading = model.busy,
+            iconRes = R.drawable.ic_status_check,
+            onClick = onConfirmPhysicalPlate,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
+        ) {
+            SecondaryOutlinedButton(
+                text = "Mismatch",
+                iconRes = R.drawable.ic_status_close,
+                enabled = !model.busy,
+                onClick = onPlateMismatch,
+                modifier = Modifier.weight(1f),
+            )
+            SecondaryOutlinedButton(
+                text = "Cancel",
+                enabled = !model.busy,
+                onClick = onResetNextScan,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DecisionResultCard(
+    model: GatekeeperScreenModel,
+    onResetNextScan: () -> Unit,
+) {
+    val d = model.decisionDisplay
+    val isAuthorized = model.uiState == GateUiState.AUTHORIZED
+    val isProvisional = model.uiState == GateUiState.PROVISIONAL_ENTRY
+    val iconRes = when {
+        isAuthorized -> R.drawable.ic_status_check
+        isProvisional -> R.drawable.ic_status_alert
+        else -> R.drawable.ic_status_close
+    }
+
+    BrandCard(
+        highlighted = !isAuthorized,
+        padding = GaadiAddaSpacing.Xl,
+        spacing = GaadiAddaSpacing.Md,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
+        ) {
+            if (d?.simulated == true) {
+                StatusPill(
+                    label = "SIMULATED RESULT",
+                    tone = PillTone.ORANGE_ACCENT,
+                    iconRes = R.drawable.ic_status_alert,
+                )
+            }
+            IconCircleBadge(
+                iconRes = iconRes,
+                containerColor = if (isAuthorized) GaadiAddaColors.Navy else GaadiAddaColors.Orange,
+                iconTint = if (isAuthorized) GaadiAddaColors.White else GaadiAddaColors.Navy,
+                borderColor = GaadiAddaColors.Navy,
+                size = 68.dp,
+                iconSize = 34.dp,
+            )
+            Text(
+                text = model.decisionLabel ?: model.uiState.name,
+                style = MaterialTheme.typography.headlineMedium,
+                color = GaadiAddaColors.Navy,
+                textAlign = TextAlign.Center,
+            )
+            PlateDisplayBadge(
+                plate = d?.plateDisplay ?: model.lastPlateDisplay ?: "—",
+                large = true,
+            )
+        }
+
+        HorizontalDivider(color = GaadiAddaColors.LightGrey, thickness = 1.dp)
+
+        DetailRow("Direction", (d?.direction ?: model.mode).name)
+        DetailRow("Reason", d?.reasonText ?: model.reasonCode ?: "OK", maxLines = 3)
+        if (d != null) {
+            DetailRow("Time", formatIst(d.serverTimeIso))
+        }
+
+        Spacer(modifier = Modifier.height(GaadiAddaSpacing.Xs))
+
+        PrimaryActionButton(
+            text = "Next Scan",
+            iconRes = R.drawable.ic_card_rfid,
+            height = 56.dp,
+            onClick = onResetNextScan,
+        )
     }
 }
 
@@ -760,94 +1397,227 @@ private fun ReaderScreen(
     onToggleSimulation: (Boolean) -> Unit,
     onResetSimFixtures: () -> Unit,
 ) {
-    BrandCard {
-        Text("Reader Transport", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
-        Text("Status: ${model.readerStatus.state.name} — ${model.readerStatus.message}", color = GaadiAddaColors.Navy)
+    val isConnected = model.readerStatus.state == ReaderConnectionState.CONNECTED
+    val isConnecting = model.readerStatus.state == ReaderConnectionState.CONNECTING
+
+    BrandCard(spacing = GaadiAddaSpacing.Md) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "RFID Reader",
+                style = MaterialTheme.typography.titleLarge,
+                color = GaadiAddaColors.Navy,
+            )
+            StatusPill(
+                label = model.readerStatus.state.name,
+                tone = when {
+                    isConnected -> PillTone.NAVY_SOLID
+                    isConnecting -> PillTone.ORANGE_ACCENT
+                    else -> PillTone.OUTLINED_LIGHT
+                },
+                iconRes = if (isConnected) R.drawable.ic_status_check else R.drawable.ic_nav_reader,
+            )
+        }
+        Text(
+            text = model.readerStatus.message,
+            style = MaterialTheme.typography.bodySmall,
+            color = GaadiAddaColors.Navy,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
+        ) {
+            PrimaryActionButton(
+                text = if (isConnecting) "Connecting…" else "Connect",
+                loading = isConnecting,
+                iconRes = R.drawable.ic_nav_reader,
+                height = 48.dp,
+                onClick = onConnectReader,
+                modifier = Modifier.weight(1f),
+            )
+            SecondaryOutlinedButton(
+                text = "Disconnect",
+                height = 48.dp,
+                onClick = onDisconnectReader,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+
+    BrandCard(spacing = GaadiAddaSpacing.Sm) {
+        Text(
+            text = "Transport Mode",
+            style = MaterialTheme.typography.titleMedium,
+            color = GaadiAddaColors.Navy,
+        )
         TransportKind.entries.forEach { kind ->
             val selected = model.transportKind == kind
-            OutlinedButton(
-                onClick = { onTransportSelected(kind) },
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) GaadiAddaColors.Orange else GaadiAddaColors.Navy),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = if (selected) GaadiAddaColors.Orange else GaadiAddaColors.White,
-                    contentColor = GaadiAddaColors.Navy,
-                ),
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onTransportSelected(kind) }
+                    .semantics {
+                        role = Role.RadioButton
+                        this.selected = selected
+                    },
+                color = if (selected) GaadiAddaColors.Orange else GaadiAddaColors.LightGrey,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(if (selected) 2.dp else 1.dp, GaadiAddaColors.Navy),
             ) {
-                Text(if (selected) "● ${kind.label}" else kind.label, fontWeight = FontWeight.Bold)
-            }
-        }
-        if (model.transportKind == TransportKind.SPP_HC05) {
-            HorizontalDivider(color = GaadiAddaColors.Navy)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Paired Bluetooth Readers", fontWeight = FontWeight.Bold, color = GaadiAddaColors.Navy)
-                TextButton(onClick = onRefreshPairedDevices) {
-                    Text("↻ Refresh", color = GaadiAddaColors.Navy, fontWeight = FontWeight.Bold)
-                }
-            }
-            if (pairedDevices.isEmpty()) {
-                Text(
-                    "No paired Bluetooth devices found. Pair HC-05 in Android Settings (PIN 1234/0000) and tap Refresh.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = GaadiAddaColors.Navy,
-                )
-            } else {
-                pairedDevices.forEach { dev ->
-                    val isSelected = selectedDeviceMac.equals(dev.macAddress, ignoreCase = true)
-                    OutlinedButton(
-                        onClick = { onSelectPairedDevice(dev.macAddress) },
-                        modifier = Modifier.fillMaxWidth(),
-                        border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) GaadiAddaColors.Orange else GaadiAddaColors.Navy),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (isSelected) GaadiAddaColors.Orange else GaadiAddaColors.White,
-                            contentColor = GaadiAddaColors.Navy,
-                        ),
-                    ) {
-                        Text(
-                            "${if (isSelected) "● " else ""}${dev.name} (${dev.macAddress})",
-                            color = GaadiAddaColors.Navy,
-                            fontWeight = FontWeight.SemiBold,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = kind.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = GaadiAddaColors.Navy,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_status_check),
+                            contentDescription = "Selected",
+                            tint = GaadiAddaColors.Navy,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = onConnectReader,
-                modifier = Modifier.weight(1f).height(48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = GaadiAddaColors.Navy, contentColor = GaadiAddaColors.White),
-            ) { Text("Connect", fontWeight = FontWeight.Bold) }
-            OutlinedButton(
-                onClick = onDisconnectReader,
-                modifier = Modifier.weight(1f).height(48.dp),
-                border = BorderStroke(1.dp, GaadiAddaColors.Navy),
-            ) { Text("Disconnect", color = GaadiAddaColors.Navy, fontWeight = FontWeight.Bold) }
+    }
+
+    if (model.transportKind == TransportKind.SPP_HC05) {
+        BrandCard(spacing = GaadiAddaSpacing.Sm) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Paired Bluetooth Devices",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = GaadiAddaColors.Navy,
+                )
+                IconButton(
+                    onClick = onRefreshPairedDevices,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .semantics { contentDescription = "Refresh paired devices" },
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_status_sync),
+                        contentDescription = "Refresh paired devices",
+                        tint = GaadiAddaColors.Navy,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            if (pairedDevices.isEmpty()) {
+                BrandCard(secondarySurface = true, padding = GaadiAddaSpacing.Md) {
+                    Text(
+                        text = "No paired readers found. Pair HC-05 in Android Settings (PIN 1234/0000), then tap refresh.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = GaadiAddaColors.Navy,
+                    )
+                }
+            } else {
+                pairedDevices.forEach { dev ->
+                    val isSelected = selectedDeviceMac.equals(dev.macAddress, ignoreCase = true)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onSelectPairedDevice(dev.macAddress) }
+                            .semantics {
+                                role = Role.RadioButton
+                                selected = isSelected
+                            },
+                        color = if (isSelected) GaadiAddaColors.Orange else GaadiAddaColors.LightGrey,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(if (isSelected) 2.dp else 1.dp, GaadiAddaColors.Navy),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = dev.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = GaadiAddaColors.Navy,
+                                )
+                                Text(
+                                    text = dev.macAddress,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = GaadiAddaColors.Navy,
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_status_check),
+                                    contentDescription = "Selected reader",
+                                    tint = GaadiAddaColors.Navy,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
     if (model.simulationAvailable) {
-        BrandCard(secondarySurface = true) {
-            Text("Debug-Only Simulation", fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
-            Text("Never bundled in release builds. Keep off during real gate operations.", style = MaterialTheme.typography.bodySmall, color = GaadiAddaColors.Navy)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { onToggleSimulation(!model.simulationEnabled) },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (model.simulationEnabled) GaadiAddaColors.Orange else GaadiAddaColors.Navy,
-                        contentColor = if (model.simulationEnabled) GaadiAddaColors.Navy else GaadiAddaColors.White,
-                    ),
-                ) { Text(if (model.simulationEnabled) "Disable Sim" else "Enable Sim", fontWeight = FontWeight.Bold) }
-                OutlinedButton(
+        BrandCard(secondarySurface = true, spacing = GaadiAddaSpacing.Sm) {
+            Text(
+                text = "Debug-Only Simulation",
+                style = MaterialTheme.typography.titleMedium,
+                color = GaadiAddaColors.Navy,
+            )
+            Text(
+                text = "Never bundled in release APKs. Keep disabled during real gate operations.",
+                style = MaterialTheme.typography.bodySmall,
+                color = GaadiAddaColors.Navy,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
+            ) {
+                if (model.simulationEnabled) {
+                    AccentActionButton(
+                        text = "Disable Sim",
+                        height = 48.dp,
+                        onClick = { onToggleSimulation(false) },
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    PrimaryActionButton(
+                        text = "Enable Sim",
+                        height = 48.dp,
+                        onClick = { onToggleSimulation(true) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                SecondaryOutlinedButton(
+                    text = "Reset Fixtures",
+                    height = 48.dp,
                     onClick = onResetSimFixtures,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    border = BorderStroke(1.dp, GaadiAddaColors.Navy),
-                ) { Text("Reset Fixtures", color = GaadiAddaColors.Navy, fontWeight = FontWeight.Bold) }
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
@@ -862,106 +1632,206 @@ private fun HistorySyncScreen(
     val s = model.historySummary
     val c = model.cacheStatus
 
-    BrandCard(highlighted = !c.isFresh) {
-        Text("Offline Cache Snapshot (Option D)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
-        val cacheIcon = if (c.isFresh) "●" else "○"
-        Text(
-            "$cacheIcon Status: ${c.statusLabel}  •  Vehicles: ${c.vehicleCount}",
-            fontWeight = FontWeight.Bold,
-            color = GaadiAddaColors.Navy,
-        )
-        if (!c.revision.isNullOrBlank()) {
-            Text("Revision: ${c.revision}  •  TTL: ${c.ttlSeconds}s", style = MaterialTheme.typography.bodySmall, color = GaadiAddaColors.Navy)
-        }
-        if (!c.generatedAtIso.isNullOrBlank()) {
-            Text("Generated: ${formatIst(c.generatedAtIso)}", style = MaterialTheme.typography.bodySmall, color = GaadiAddaColors.Navy)
-        }
-        if (!c.expiresAtIso.isNullOrBlank()) {
-            Text("Expires: ${formatIst(c.expiresAtIso)}", style = MaterialTheme.typography.bodySmall, color = GaadiAddaColors.Navy)
-        }
-        Text(c.message, style = MaterialTheme.typography.bodySmall, color = GaadiAddaColors.Navy)
-        Text(
-            "Contract note: Current /api/v1/gate/cache stores encrypted vehicle states only (no raw UIDs or card/share digests). Offline card identity verification remains blocked until the server supplies keyed card/share references.",
-            style = MaterialTheme.typography.bodySmall,
-            color = GaadiAddaColors.Navy,
-        )
-        Button(
-            onClick = onRefreshCache,
-            enabled = !model.syncBusy && !model.busy,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = GaadiAddaColors.Navy,
-                contentColor = GaadiAddaColors.White,
-                disabledContainerColor = GaadiAddaColors.LightGrey,
-                disabledContentColor = GaadiAddaColors.Navy,
-            ),
+    // Offline cache snapshot card
+    BrandCard(highlighted = !c.isFresh, spacing = GaadiAddaSpacing.Sm) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(if (model.syncBusy) "Working…" else "↻ Refresh Offline Cache", fontWeight = FontWeight.Bold)
-        }
-    }
-
-    BrandCard {
-        Text("Device-Local History & Cloud Sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
-        Text(
-            "Operator scope: ${model.staffLogin}. Pending offline events survive restart and logout without being exposed to another operator.",
-            style = MaterialTheme.typography.bodySmall,
-            color = GaadiAddaColors.Navy,
-        )
-        Text(
-            "Pending: ${s.pending}  •  Awaiting Review: ${s.awaitingReview}",
-            fontWeight = FontWeight.Bold,
-            color = GaadiAddaColors.Navy,
-        )
-        Text(
-            "Accepted: ${s.accepted}  •  Conflicted: ${s.conflicted}  •  Rejected: ${s.rejected}",
-            fontWeight = FontWeight.Bold,
-            color = GaadiAddaColors.Navy,
-        )
-        if (!s.oldestPendingIso.isNullOrBlank()) {
             Text(
-                "Oldest pending: ${formatIst(s.oldestPendingIso)}",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
+                text = "Offline Cache",
+                style = MaterialTheme.typography.titleLarge,
                 color = GaadiAddaColors.Navy,
             )
-        }
-        if (!model.syncBanner.isNullOrBlank()) {
-            Text("● ${model.syncBanner}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = GaadiAddaColors.Navy)
-        }
-        Button(
-            onClick = onSyncNow,
-            enabled = !model.syncBusy && !model.busy,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (s.pending > 0) GaadiAddaColors.Orange else GaadiAddaColors.Navy,
-                contentColor = if (s.pending > 0) GaadiAddaColors.Navy else GaadiAddaColors.White,
-                disabledContainerColor = GaadiAddaColors.LightGrey,
-                disabledContentColor = GaadiAddaColors.Navy,
-            ),
-        ) {
-            Text(
-                if (model.syncBusy) "Syncing…" else if (s.pending > 0) "↻ Sync Now (${s.pending} Pending)" else "↻ Sync Now",
-                fontWeight = FontWeight.ExtraBold,
+            StatusPill(
+                label = c.statusLabel,
+                tone = if (c.isFresh) PillTone.NAVY_SOLID else PillTone.ORANGE_ACCENT,
+                iconRes = if (c.isFresh) R.drawable.ic_status_check else R.drawable.ic_status_clock,
             )
         }
+
+        if (!c.revision.isNullOrBlank()) {
+            DetailRow("Revision", c.revision)
+            DetailRow("Cached Vehicles", "${c.vehicleCount} (TTL ${c.ttlSeconds}s)")
+        } else {
+            DetailRow("Cached Vehicles", "${c.vehicleCount}")
+        }
+        if (!c.generatedAtIso.isNullOrBlank()) {
+            DetailRow("Generated", formatIst(c.generatedAtIso))
+        }
+        if (!c.expiresAtIso.isNullOrBlank()) {
+            DetailRow("Expires", formatIst(c.expiresAtIso))
+        }
         Text(
-            "Option D Offline Policy: Manual offline exit exceptions are DISABLED. No cached exit approval, override, or local PIN.",
+            text = c.message,
             style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold,
             color = GaadiAddaColors.Navy,
+        )
+        Text(
+            text = "Current /api/v1/gate/cache stores encrypted vehicle states only (no raw UIDs or card/share digests). Offline card verification stays blocked until the server supplies keyed card/share references.",
+            style = MaterialTheme.typography.bodySmall,
+            color = GaadiAddaColors.Navy,
+        )
+        PrimaryActionButton(
+            text = if (model.syncBusy) "Refreshing…" else "Refresh Offline Cache",
+            loading = model.syncBusy,
+            enabled = !model.busy,
+            iconRes = R.drawable.ic_status_sync,
+            height = 48.dp,
+            onClick = onRefreshCache,
         )
     }
 
+    // Cloud sync queue metrics card
+    BrandCard(spacing = GaadiAddaSpacing.Sm) {
+        Text(
+            text = "Cloud Sync Queue",
+            style = MaterialTheme.typography.titleLarge,
+            color = GaadiAddaColors.Navy,
+        )
+        Text(
+            text = "Operator scope: ${model.staffLogin}. Pending events survive restart and logout without exposing records to other staff.",
+            style = MaterialTheme.typography.bodySmall,
+            color = GaadiAddaColors.Navy,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
+        ) {
+            MetricTile(
+                label = "Pending",
+                value = s.pending.toString(),
+                highlighted = s.pending > 0,
+                modifier = Modifier.weight(1f),
+            )
+            MetricTile(
+                label = "In Review",
+                value = s.awaitingReview.toString(),
+                modifier = Modifier.weight(1f),
+            )
+            MetricTile(
+                label = "Accepted",
+                value = s.accepted.toString(),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
+        ) {
+            MetricTile(
+                label = "Conflicted",
+                value = s.conflicted.toString(),
+                highlighted = s.conflicted > 0,
+                modifier = Modifier.weight(1f),
+            )
+            MetricTile(
+                label = "Rejected",
+                value = s.rejected.toString(),
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        if (!s.oldestPendingIso.isNullOrBlank()) {
+            DetailRow("Oldest Pending", formatIst(s.oldestPendingIso))
+        }
+        if (!model.syncBanner.isNullOrBlank()) {
+            BannerCard(
+                title = model.syncBanner,
+                iconRes = R.drawable.ic_status_sync,
+                highlighted = false,
+            )
+        }
+
+        if (s.pending > 0) {
+            AccentActionButton(
+                text = if (model.syncBusy) "Syncing…" else "Sync Now (${s.pending} Pending)",
+                loading = model.syncBusy,
+                enabled = !model.busy,
+                iconRes = R.drawable.ic_status_sync,
+                height = 50.dp,
+                onClick = onSyncNow,
+            )
+        } else {
+            PrimaryActionButton(
+                text = if (model.syncBusy) "Syncing…" else "Sync Now",
+                loading = model.syncBusy,
+                enabled = !model.busy,
+                iconRes = R.drawable.ic_status_sync,
+                height = 48.dp,
+                onClick = onSyncNow,
+            )
+        }
+
+        BannerCard(
+            title = "Option D Exit Safety",
+            body = "Manual offline exit exceptions are DISABLED. No cached exit approval, override, or local PIN.",
+            iconRes = R.drawable.ic_status_lock,
+            highlighted = false,
+        )
+    }
+
+    Text(
+        text = "Recent Device Activity (${s.items.size})",
+        style = MaterialTheme.typography.titleMedium,
+        color = GaadiAddaColors.Navy,
+        modifier = Modifier.padding(top = GaadiAddaSpacing.Xs),
+    )
+
     if (s.items.isEmpty()) {
-        BrandCard(secondarySurface = true) {
-            Text("No device-local gate records yet.", color = GaadiAddaColors.Navy)
+        BrandCard(secondarySurface = true, padding = GaadiAddaSpacing.Xl) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
+            ) {
+                IconCircleBadge(
+                    iconRes = R.drawable.ic_nav_history,
+                    size = 48.dp,
+                    iconSize = 24.dp,
+                )
+                Text(
+                    text = "No Device-Local Records Yet",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = GaadiAddaColors.Navy,
+                )
+                Text(
+                    text = "Gate decisions and offline provisional entries recorded on this device will appear here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GaadiAddaColors.Navy,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     } else {
         s.items.forEach { rec ->
-            BrandCard {
-                Text("${rec.direction} • ${rec.plateDisplay}", fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
-                Text("${rec.outcome} (${rec.reasonCode}) • Sync: ${rec.syncState.name}", color = GaadiAddaColors.Navy)
-                Text(formatIst(rec.occurredAtIso), style = MaterialTheme.typography.bodySmall, color = GaadiAddaColors.Navy)
+            BrandCard(padding = GaadiAddaSpacing.Md, spacing = GaadiAddaSpacing.Sm) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlateDisplayBadge(
+                        plate = rec.plateDisplay,
+                        large = false,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(end = 8.dp),
+                    )
+                    StatusPill(
+                        label = rec.syncState.name.replace("_", " "),
+                        tone = if (rec.syncState.name in setOf("PENDING", "CONFLICT")) {
+                            PillTone.ORANGE_ACCENT
+                        } else {
+                            PillTone.OUTLINED_LIGHT
+                        },
+                    )
+                }
+                DetailRow("Action / Outcome", "${rec.direction} • ${rec.outcome}")
+                DetailRow("Reason", rec.reasonCode, maxLines = 2)
+                DetailRow("Time", formatIst(rec.occurredAtIso))
             }
         }
     }
@@ -972,14 +1842,18 @@ private fun SettingsScreen(
     model: GatekeeperScreenModel,
     onSave: (baseUrl: String, gateId: String, deviceId: String) -> Unit,
 ) {
-    var apiUrl by remember(model.apiBaseUrl) { mutableStateOf(model.apiBaseUrl) }
-    var gateId by remember(model.gateId) { mutableStateOf(model.gateId) }
-    var deviceId by remember(model.deviceId) { mutableStateOf(model.deviceId) }
+    var apiUrl by rememberSaveable(model.apiBaseUrl) { mutableStateOf(model.apiBaseUrl) }
+    var gateId by rememberSaveable(model.gateId) { mutableStateOf(model.gateId) }
+    var deviceId by rememberSaveable(model.deviceId) { mutableStateOf(model.deviceId) }
 
-    BrandCard {
-        Text("Gate & Server Settings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
+    BrandCard(spacing = GaadiAddaSpacing.Md) {
         Text(
-            "Server enforces actual gate assignment and device status. Changing these IDs cannot grant access to an unassigned gate.",
+            text = "Gate & Server Settings",
+            style = MaterialTheme.typography.titleLarge,
+            color = GaadiAddaColors.Navy,
+        )
+        Text(
+            text = "The server enforces actual gate assignment and device status. Changing these IDs cannot grant access to an unassigned gate.",
             style = MaterialTheme.typography.bodySmall,
             color = GaadiAddaColors.Navy,
         )
@@ -988,6 +1862,7 @@ private fun SettingsScreen(
             onValueChange = { apiUrl = it },
             label = { Text("HTTPS API Base URL") },
             singleLine = true,
+            shape = RoundedCornerShape(12.dp),
             colors = brandTextFieldColors(),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -996,6 +1871,7 @@ private fun SettingsScreen(
             onValueChange = { gateId = it },
             label = { Text("Assigned Gate ID (UUID)") },
             singleLine = true,
+            shape = RoundedCornerShape(12.dp),
             colors = brandTextFieldColors(),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -1004,13 +1880,14 @@ private fun SettingsScreen(
             onValueChange = { deviceId = it },
             label = { Text("Device ID (UUID)") },
             singleLine = true,
+            shape = RoundedCornerShape(12.dp),
             colors = brandTextFieldColors(),
             modifier = Modifier.fillMaxWidth(),
         )
-        Button(
+        PrimaryActionButton(
+            text = "Save Settings",
+            iconRes = R.drawable.ic_status_check,
             onClick = { onSave(apiUrl, gateId, deviceId) },
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = GaadiAddaColors.Navy, contentColor = GaadiAddaColors.White),
-        ) { Text("Save Settings", fontWeight = FontWeight.Bold) }
+        )
     }
 }
