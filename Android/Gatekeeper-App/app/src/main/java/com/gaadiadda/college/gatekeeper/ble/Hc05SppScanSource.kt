@@ -5,8 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import java.util.UUID
 
 /**
- * Adapts the existing working ESP8266 + RC522 + HC-05 Classic Bluetooth SPP client
- * to the shared ScanSource interface without altering its wire handling.
+ * Adapts the Classic Bluetooth SPP HC-05 reader client to the shared ScanSource interface.
  */
 class Hc05SppScanSource(context: Context) : ScanSource {
     private val delegate = Hc05SppClient(context)
@@ -15,6 +14,10 @@ class Hc05SppScanSource(context: Context) : ScanSource {
 
     override val status: StateFlow<ReaderStatus> = delegate.status
     override fun hasPermission(): Boolean = delegate.hasBluetoothPermission()
+
+    fun listPairedDevices(): List<PairedBluetoothDevice> = delegate.listPairedDevices()
+    fun selectDevice(macAddress: String?) = delegate.selectDevice(macAddress)
+    fun selectedDeviceMac(): String? = delegate.selectedDeviceMac()
 
     override suspend fun connectAndListen(onScan: (ScanEvent) -> Unit) {
         sessionId = UUID.randomUUID().toString()

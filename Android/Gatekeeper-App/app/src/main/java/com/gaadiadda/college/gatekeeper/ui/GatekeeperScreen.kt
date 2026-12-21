@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.gaadiadda.college.gatekeeper.R
+import com.gaadiadda.college.gatekeeper.ble.PairedBluetoothDevice
 import com.gaadiadda.college.gatekeeper.ble.ReaderConnectionState
 import com.gaadiadda.college.gatekeeper.ble.ReaderStatus
 import com.gaadiadda.college.gatekeeper.data.EligibleVehicle
@@ -84,10 +85,11 @@ data class GatekeeperScreenModel(
     val resolvedStudent: MinimalStudent? = null,
     val eligibleVehicles: List<EligibleVehicle> = emptyList(),
     val selectedVehicle: EligibleVehicle? = null,
-    // Link mode data
+    // Link mode data (linkCapturedUidHex is transient in memory only — never logged or persisted)
     val studentNumberInput: String = "",
     val linkStudent: StudentLookup? = null,
     val linkCardUidPending: Boolean = false,
+    val linkCapturedUidHex: String? = null,
     // Decision result & frozen retry payload
     val decisionDisplay: DecisionDisplay? = null,
     val decisionLabel: String? = null,
@@ -106,6 +108,7 @@ data class GatekeeperScreenModel(
         studentNumberInput = value,
         linkStudent = null,
         linkCardUidPending = false,
+        linkCapturedUidHex = null,
         errorBanner = null,
     )
 
@@ -269,6 +272,10 @@ fun GatekeeperLoginScreen(
 @Composable
 fun GatekeeperDashboardScreen(
     model: GatekeeperScreenModel,
+    pairedDevices: List<PairedBluetoothDevice> = emptyList(),
+    selectedDeviceMac: String? = null,
+    onSelectPairedDevice: (String) -> Unit = {},
+    onRefreshPairedDevices: () -> Unit = {},
     onNavigate: (AppScreen) -> Unit,
     onModeSelected: (GateMode) -> Unit,
     onTransportSelected: (TransportKind) -> Unit,
@@ -356,6 +363,10 @@ fun GatekeeperDashboardScreen(
         when (model.screen) {
             AppScreen.READER -> ReaderScreen(
                 model = model,
+                pairedDevices = pairedDevices,
+                selectedDeviceMac = selectedDeviceMac,
+                onSelectPairedDevice = onSelectPairedDevice,
+                onRefreshPairedDevices = onRefreshPairedDevices,
                 onTransportSelected = onTransportSelected,
                 onConnectReader = onConnectReader,
                 onDisconnectReader = onDisconnectReader,
@@ -488,18 +499,40 @@ fun GatekeeperDashboardScreen(
                                     color = GaadiAddaColors.Navy,
                                 )
                             } else if (model.linkCardUidPending) {
-                                Text("● Card captured. Verify the physical college ID matches above details.", fontWeight = FontWeight.Bold, color = GaadiAddaColors.Navy)
+                                BrandCard(highlighted = true, secondarySurface = true) {
+                                    Text(
+                                        "● Card UID Received from HC-05",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = GaadiAddaColors.Navy,
+                                    )
+                                    Text(
+                                        text = model.linkCapturedUidHex ?: "—",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = GaadiAddaColors.Navy,
+                                    )
+                                    Text(
+                                        "Verify the physical college ID matches ${st.fullName} (${st.studentNumber}) before binding.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = GaadiAddaColors.Navy,
+                                    )
+                                }
                                 Button(
                                     onClick = onConfirmCardLink,
                                     enabled = !model.busy,
-                                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                                    modifier = Modifier.fillMaxWidth().height(54.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = GaadiAddaColors.Orange,
                                         contentColor = GaadiAddaColors.Navy,
                                     ),
-                                ) { Text(if (model.busy) "Linking…" else "✓ Confirm Identity & Link Card", fontWeight = FontWeight.ExtraBold) }
+                                ) {
+                                    Text(
+                                        if (model.busy) "Binding Card…" else "✓ Bind Card to ${st.studentNumber}",
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
                                 TextButton(onClick = onResetNextScan, enabled = !model.busy) {
-                                    Text("Cancel Link", color = GaadiAddaColors.Navy)
+                                    Text("Cancel / Scan Another Card", color = GaadiAddaColors.Navy)
                                 }
                             } else if (!model.simulationEnabled && model.readerStatus.state != ReaderConnectionState.CONNECTED) {
                                 Text(
@@ -707,6 +740,10 @@ fun GatekeeperDashboardScreen(
 @Composable
 private fun ReaderScreen(
     model: GatekeeperScreenModel,
+    pairedDevices: List<PairedBluetoothDevice>,
+    selectedDeviceMac: String?,
+    onSelectPairedDevice: (String) -> Unit,
+    onRefreshPairedDevices: () -> Unit,
     onTransportSelected: (TransportKind) -> Unit,
     onConnectReader: () -> Unit,
     onDisconnectReader: () -> Unit,
@@ -728,6 +765,45 @@ private fun ReaderScreen(
                 ),
             ) {
                 Text(if (selected) "● ${kind.label}" else kind.label, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (model.transportKind == TransportKind.SPP_HC05) {
+            HorizontalDivider(color = GaadiAddaColors.Navy)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Paired Bluetooth Readers", fontWeight = FontWeight.Bold, color = GaadiAddaColors.Navy)
+                TextButton(onClick = onRefreshPairedDevices) {
+                    Text("↻ Refresh", color = GaadiAddaColors.Navy, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (pairedDevices.isEmpty()) {
+                Text(
+                    "No paired Bluetooth devices found. Pair HC-05 in Android Settings (PIN 1234/0000) and tap Refresh.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GaadiAddaColors.Navy,
+                )
+            } else {
+                pairedDevices.forEach { dev ->
+                    val isSelected = selectedDeviceMac.equals(dev.macAddress, ignoreCase = true)
+                    OutlinedButton(
+                        onClick = { onSelectPairedDevice(dev.macAddress) },
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) GaadiAddaColors.Orange else GaadiAddaColors.Navy),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (isSelected) GaadiAddaColors.Orange else GaadiAddaColors.White,
+                            contentColor = GaadiAddaColors.Navy,
+                        ),
+                    ) {
+                        Text(
+                            "${if (isSelected) "● " else ""}${dev.name} (${dev.macAddress})",
+                            color = GaadiAddaColors.Navy,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -20,6 +21,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gaadiadda.college.gatekeeper.ble.Esp32BleGattClient
 import com.gaadiadda.college.gatekeeper.ble.Hc05SppScanSource
+import com.gaadiadda.college.gatekeeper.ble.PairedBluetoothDevice
 import com.gaadiadda.college.gatekeeper.ble.ScanSource
 import com.gaadiadda.college.gatekeeper.data.LocalHistoryStore
 import com.gaadiadda.college.gatekeeper.data.RealGateRepository
@@ -67,9 +69,26 @@ class MainActivity : ComponentActivity() {
                 }
 
                 var connectAttempt by remember { mutableIntStateOf(0) }
+                var pairedDevices by remember(activeSource) {
+                    mutableStateOf<List<PairedBluetoothDevice>>(
+                        (activeSource as? Hc05SppScanSource)?.listPairedDevices().orEmpty()
+                    )
+                }
+                var selectedDeviceMac by remember(activeSource) {
+                    mutableStateOf((activeSource as? Hc05SppScanSource)?.selectedDeviceMac())
+                }
+
+                fun refreshPairedDevices() {
+                    val spp = activeSource as? Hc05SppScanSource ?: return
+                    pairedDevices = spp.listPairedDevices()
+                }
+
                 val btPermissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestMultiplePermissions()
-                ) { connectAttempt++ }
+                ) {
+                    refreshPairedDevices()
+                    connectAttempt++
+                }
 
                 fun requestConnect() {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !activeSource.hasPermission()) {
@@ -117,6 +136,15 @@ class MainActivity : ComponentActivity() {
                 } else {
                     GatekeeperDashboardScreen(
                         model = uiState,
+                        pairedDevices = pairedDevices,
+                        selectedDeviceMac = selectedDeviceMac,
+                        onSelectPairedDevice = { mac ->
+                            (activeSource as? Hc05SppScanSource)?.selectDevice(mac)
+                            selectedDeviceMac = mac
+                            activeSource.disconnect()
+                            requestConnect()
+                        },
+                        onRefreshPairedDevices = { refreshPairedDevices() },
                         onNavigate = { vm.navigate(it) },
                         onModeSelected = { vm.selectMode(it) },
                         onTransportSelected = {

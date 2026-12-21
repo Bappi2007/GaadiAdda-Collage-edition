@@ -309,18 +309,24 @@ class GatekeeperViewModel(
             if (snapshot.mode == GateMode.LINK && !snapshot.busy && snapshot.linkStudent == null &&
                 snapshot.uiState == GateUiState.IDLE
             ) {
-                _state.update { it.copy(errorBanner = "Find the student by exact Student ID first, then tap the card.") }
+                _state.update {
+                    it.copy(
+                        linkCapturedUidHex = null,
+                        errorBanner = "Find the student by exact Student ID first, then tap the card.",
+                    )
+                }
             }
             return
         }
 
         if (snapshot.mode == GateMode.LINK) {
-            transientLinkUid = uidHex
+            transientLinkUid = uidHex.trim().uppercase()
             _state.update {
                 it.copy(
                     linkCardUidPending = true,
+                    linkCapturedUidHex = transientLinkUid,
                     errorBanner = null,
-                    statusBanner = "Card scanned — verify physical college ID and confirm link.",
+                    statusBanner = "Card UID received from reader — verify physical ID and bind.",
                 )
             }
             return
@@ -620,6 +626,7 @@ class GatekeeperViewModel(
                         it.copy(
                             busy = false,
                             linkCardUidPending = false,
+                            linkCapturedUidHex = null,
                             linkStudent = null,
                             uiState = GateUiState.AUTHORIZED,
                             decisionDisplay = DecisionDisplay(
@@ -645,6 +652,7 @@ class GatekeeperViewModel(
                             it.copy(
                                 busy = false,
                                 linkCardUidPending = false,
+                                linkCapturedUidHex = null,
                                 linkStudent = if (res.resultUnknown) null else it.linkStudent,
                                 errorBanner = res.message,
                             )
@@ -695,6 +703,7 @@ class GatekeeperViewModel(
                     studentNumberInput = if (nextMode == GateMode.LINK && prev.mode == GateMode.LINK) "" else prev.studentNumberInput,
                     linkStudent = null,
                     linkCardUidPending = false,
+                    linkCapturedUidHex = null,
                     decisionDisplay = null,
                     decisionLabel = null,
                     reasonCode = null,
