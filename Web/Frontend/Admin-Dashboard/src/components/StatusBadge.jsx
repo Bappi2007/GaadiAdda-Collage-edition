@@ -1,24 +1,33 @@
+import { IconAlert, IconCheck, IconClose, IconEntry, IconExit, IconLock, IconUnlock, IconVisit } from "./Icons.jsx";
+
 const MAP = {
-  ACTIVE: { cls: "badge-success", icon: "✓", label: "ACTIVE" },
-  ACCEPTED: { cls: "badge-success", icon: "✓", label: "ACCEPTED" },
-  UNLOCKED: { cls: "badge-success", icon: "🔓", label: "UNLOCKED" },
-  CLOSED: { cls: "badge-neutral", icon: "●", label: "CLOSED" },
-  OPEN: { cls: "badge-warning", icon: "●", label: "OPEN" },
-  PENDING: { cls: "badge-warning", icon: "!", label: "PENDING" },
-  PENDING_VERIFICATION: { cls: "badge-warning", icon: "!", label: "PENDING VERIFICATION" },
-  CONFLICT: { cls: "badge-error", icon: "⚠", label: "CONFLICT" },
-  LOCKED: { cls: "badge-error", icon: "🔒", label: "LOCKED" },
-  SUSPENDED: { cls: "badge-error", icon: "✕", label: "SUSPENDED" },
-  REVOKED: { cls: "badge-error", icon: "✕", label: "REVOKED" },
-  REJECTED: { cls: "badge-error", icon: "✕", label: "REJECTED" },
+  ACTIVE: { cls: "badge-success", Icon: IconCheck, label: "ACTIVE" },
+  AUTHORIZED: { cls: "badge-success", Icon: IconCheck, label: "AUTHORIZED" },
+  ACCEPTED: { cls: "badge-success", Icon: IconCheck, label: "ACCEPTED" },
+  UNLOCKED: { cls: "badge-success", Icon: IconUnlock, label: "UNLOCKED" },
+  CLOSED: { cls: "badge-neutral", Icon: IconCheck, label: "CLOSED" },
+  ENTRY: { cls: "badge-navy", Icon: IconEntry, label: "ENTRY" },
+  EXIT: { cls: "badge-accent", Icon: IconExit, label: "EXIT" },
+  OPEN: { cls: "badge-warning", Icon: IconVisit, label: "OPEN" },
+  PENDING: { cls: "badge-warning", Icon: IconAlert, label: "PENDING" },
+  PROVISIONAL_ENTRY: { cls: "badge-warning", Icon: IconAlert, label: "PROVISIONAL" },
+  PENDING_VERIFICATION: { cls: "badge-warning", Icon: IconAlert, label: "PENDING VERIFICATION" },
+  CONFLICT: { cls: "badge-error", Icon: IconAlert, label: "CONFLICT" },
+  DENIED: { cls: "badge-error", Icon: IconClose, label: "DENIED" },
+  LOCKED: { cls: "badge-error", Icon: IconLock, label: "LOCKED" },
+  SUSPENDED: { cls: "badge-error", Icon: IconClose, label: "SUSPENDED" },
+  REVOKED: { cls: "badge-error", Icon: IconClose, label: "REVOKED" },
+  REJECTED: { cls: "badge-error", Icon: IconClose, label: "REJECTED" },
+  MANUAL_EXCEPTION: { cls: "badge-warning", Icon: IconAlert, label: "MANUAL EXCEPTION" },
 };
 
 export function StatusBadge({ status }) {
-  const entry = MAP[status] ?? { cls: "badge-neutral", icon: "●", label: status || "UNKNOWN" };
+  const entry = MAP[status] ?? { cls: "badge-neutral", Icon: IconAlert, label: status || "UNKNOWN" };
+  const Icon = entry.Icon;
   return (
     <span className={`badge ${entry.cls}`}>
-      <span aria-hidden="true">{entry.icon}</span>
-      {entry.label}
+      <Icon size={13} />
+      <span>{entry.label}</span>
     </span>
   );
 }

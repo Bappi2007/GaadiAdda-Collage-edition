@@ -103,6 +103,7 @@
     "/api/v1/admin/cards/{id}/revoke": { "post": { "summary": "Revoke RFID card with audit reason", "responses": { "200": { "description": "OK" } } } },
     "/api/v1/admin/vehicles": { "get": { "summary": "List vehicles (read-only lock)", "responses": { "200": { "description": "OK" } } } },
     "/api/v1/admin/visits": { "get": { "summary": "List visits", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/gate-events": { "get": { "summary": "List every entry/exit event with full safe details (no raw UIDs)", "responses": { "200": { "description": "OK" } } } },
     "/api/v1/admin/gates": { "get": { "summary": "List gates", "responses": { "200": { "description": "OK" } } }, "post": { "summary": "Create gate", "responses": { "201": { "description": "Created" } } } },
     "/api/v1/admin/gates/{id}": { "patch": { "summary": "Update gate", "responses": { "200": { "description": "OK" } } } },
     "/api/v1/admin/gates/{id}/assignments/{accountId}": { "put": { "summary": "Assign/unassign gatekeeper to gate", "responses": { "200": { "description": "OK" } } } },
