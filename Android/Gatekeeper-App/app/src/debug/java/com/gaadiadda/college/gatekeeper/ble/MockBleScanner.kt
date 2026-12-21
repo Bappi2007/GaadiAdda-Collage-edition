@@ -1,8 +1,8 @@
 package com.gaadiadda.college.gatekeeper.ble
 
 /**
- * SIMULATOR ONLY — for development without physical ESP32/RFID hardware.
- * Never claim simulated BLE scans as hardware-tested.
+ * Debug-only BLE frame fixture generator (excluded from release builds).
+ * Never claim simulated scans as real hardware results.
  */
 object MockBleScanner {
     const val IS_SIMULATOR = true

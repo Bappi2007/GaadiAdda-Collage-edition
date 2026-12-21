@@ -13,342 +13,132 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import com.gaadiadda.college.gatekeeper.ble.Hc05SppClient
-import com.gaadiadda.college.gatekeeper.ble.ReaderConnectionState
-import com.gaadiadda.college.gatekeeper.data.ApiClient
-import com.gaadiadda.college.gatekeeper.data.GateDecisionRequest
-import com.gaadiadda.college.gatekeeper.data.LinkCardRequest
-import com.gaadiadda.college.gatekeeper.data.LoginRequest
-import com.gaadiadda.college.gatekeeper.data.ResolveCardRequest
-import com.gaadiadda.college.gatekeeper.domain.GateMode
-import com.gaadiadda.college.gatekeeper.domain.GateUiState
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gaadiadda.college.gatekeeper.ble.Esp32BleGattClient
+import com.gaadiadda.college.gatekeeper.ble.Hc05SppScanSource
+import com.gaadiadda.college.gatekeeper.ble.ScanSource
+import com.gaadiadda.college.gatekeeper.data.LocalHistoryStore
+import com.gaadiadda.college.gatekeeper.data.RealGateRepository
+import com.gaadiadda.college.gatekeeper.data.SecureSessionStore
+import com.gaadiadda.college.gatekeeper.debug.PlatformSimulationProvider
+import com.gaadiadda.college.gatekeeper.domain.TransportKind
 import com.gaadiadda.college.gatekeeper.ui.GatekeeperDashboardScreen
 import com.gaadiadda.college.gatekeeper.ui.GatekeeperLoginScreen
-import com.gaadiadda.college.gatekeeper.ui.GatekeeperScreenModel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import java.time.Instant
-import java.util.UUID
+import com.gaadiadda.college.gatekeeper.ui.GatekeeperViewModel
+import com.gaadiadda.college.gatekeeper.ui.theme.GaadiAddaTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val readerClient = Hc05SppClient(this)
 
-        setContent {
-            val scope = rememberCoroutineScope()
-            val readerStatus by readerClient.status.collectAsState()
-
-            var accessToken by remember { mutableStateOf<String?>(null) }
-            var currentCardRef by remember { mutableStateOf<String?>(null) }
-            // Keep raw UID transient in memory ONLY while linking; clear immediately after.
-            var transientLinkUid by remember { mutableStateOf<String?>(null) }
-            var model by remember { mutableStateOf(GatekeeperScreenModel()) }
-
-            val bearer = accessToken?.let { "Bearer $it" }
-
-            fun resetScanState(nextMode: GateMode = model.mode) {
-                currentCardRef = null
-                transientLinkUid = null
-                model = GatekeeperScreenModel(
-                    authenticated = model.authenticated,
-                    staffLogin = model.staffLogin,
-                    mode = nextMode,
-                )
-            }
-
-            var attempt by remember { mutableIntStateOf(0) }
-            val permissions = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestMultiplePermissions()
-            ) { attempt++ }
-
-            fun connect() {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !readerClient.hasBluetoothPermission()) {
-                    permissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN))
-                } else {
-                    attempt++
-                }
-            }
-
-            LaunchedEffect(accessToken) {
-                if (accessToken != null) connect()
-            }
-
-            // A pending link is bound to the selected student and this reader connection.
-            LaunchedEffect(transientLinkUid, readerStatus.state, model.busy) {
-                if (transientLinkUid == null || model.busy) return@LaunchedEffect
-                if (readerStatus.state == ReaderConnectionState.CONNECTED) delay(30_000)
-                transientLinkUid = null
-                model = model.copy(linkCardUidPending = false, errorBanner = "Scan expired. Tap the card again.")
-            }
-
-            // Closing the socket also unblocks a pending connect/read when this effect is replaced.
-            DisposableEffect(accessToken, attempt) {
-                onDispose { readerClient.disconnect() }
-            }
-            LaunchedEffect(accessToken, attempt) {
-                val authHeader = bearer ?: return@LaunchedEffect
-                if (attempt == 0) return@LaunchedEffect
-                readerClient.connectAndListen { uidHex ->
-                    if (!model.awaitingScan) {
-                        if (model.mode == GateMode.LINK && !model.busy && model.linkStudent == null &&
-                            model.uiState == GateUiState.IDLE
-                        ) {
-                            model = model.copy(errorBanner = "Find the student first, then tap the card again.")
-                        }
-                        return@connectAndListen
-                    }
-                    if (model.mode == GateMode.LINK) {
-                        transientLinkUid = uidHex
-                        model = model.copy(linkCardUidPending = true, errorBanner = null)
-                        return@connectAndListen
-                    }
-
-                    currentCardRef = null
-                    model = model.copy(
-                        busy = true,
-                        errorBanner = null,
-                        statusBanner = "Card detected — fetching details from server…",
-                        uiState = GateUiState.RESOLVING,
-                    )
-                    // Keep draining the socket while the API is busy. Never queue a tap for a later mode.
-                    scope.launch {
-                        try {
-                            val resp = ApiClient.api.resolveCard(
-                                bearer = authHeader,
-                                body = ResolveCardRequest(
-                                    uidHex = uidHex,
-                                    gateId = BuildConfig.DEFAULT_GATE_ID,
-                                    deviceId = BuildConfig.DEFAULT_DEVICE_ID,
-                                ),
-                            )
-                            val data = resp.body()?.data
-                            if (resp.isSuccessful && data != null) {
-                                if (data.resolved && data.cardRef != null) {
-                                    currentCardRef = data.cardRef
-                                    model = model.copy(
-                                        busy = false,
-                                        statusBanner = null,
-                                        uiState = GateUiState.PLATE_CHOICE,
-                                        resolvedStudent = data.student,
-                                        eligibleVehicles = data.eligibleVehicles ?: emptyList(),
-                                    )
-                                } else {
-                                    model = model.copy(
-                                        busy = false,
-                                        statusBanner = null,
-                                        uiState = GateUiState.DENIED,
-                                        decisionLabel = if (data.reasonCode == "CARD_UNKNOWN") "CARD NOT REGISTERED" else "CARD UNAVAILABLE",
-                                        reasonCode = data.reasonCode ?: "CARD_UNKNOWN",
-                                    )
-                                }
-                            } else {
-                                model = model.copy(
-                                    busy = false,
-                                    statusBanner = null,
-                                    uiState = GateUiState.ERROR,
-                                    errorBanner = gateError(resp.code(), "Card lookup"),
-                                )
-                            }
-                        } catch (e: Exception) {
-                            model = model.copy(
-                                busy = false,
-                                statusBanner = null,
-                                apiOnline = false,
-                                uiState = GateUiState.ERROR,
-                                errorBanner = "Card received. Unable to fetch details. Check your connection and tap again.",
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (accessToken == null) {
-                GatekeeperLoginScreen(
-                    busy = model.busy,
-                    error = model.errorBanner,
-                    apiBaseUrl = BuildConfig.API_BASE_URL,
-                    onLogin = { login, password ->
-                        scope.launch {
-                            model = model.copy(busy = true, errorBanner = null)
-                            try {
-                                val resp = ApiClient.api.login(LoginRequest(login = login, password = password, clientType = "android"))
-                                val data = resp.body()?.data
-                                if (resp.isSuccessful && data != null) {
-                                    if (data.user.role != "GATEKEEPER") {
-                                        model = model.copy(busy = false, errorBanner = "Only GATEKEEPER accounts can use this app.")
-                                    } else {
-                                        accessToken = data.accessToken
-                                        model = model.copy(
-                                            authenticated = true,
-                                            staffLogin = data.user.login,
-                                            busy = false,
-                                            apiOnline = true,
-                                        )
-                                    }
-                                } else {
-                                    model = model.copy(busy = false, errorBanner = "Invalid login or HTTP ${resp.code()}")
-                                }
-                            } catch (e: Exception) {
-                                model = model.copy(busy = false, errorBanner = "Cannot reach server: ${e.message}")
-                            }
-                        }
-                    },
-                )
-            } else {
-                GatekeeperDashboardScreen(
-                    model = model.copy(readerStatus = readerStatus),
-                    onModeSelected = { if (!model.busy) resetScanState(it) },
-                    onConnectReader = {
-                        if (!model.busy) {
-                            transientLinkUid = null
-                            model = model.copy(linkCardUidPending = false)
-                            connect()
-                        }
-                    },
-                    onStudentNumberChanged = { value ->
-                        if (!model.busy) {
-                            transientLinkUid = null
-                            model = model.editStudentNumber(value)
-                        }
-                    },
-                    onSearchStudentForLink = search@{ studentNum ->
-                        val authHeader = bearer ?: return@search
-                        if (model.busy || model.mode != GateMode.LINK) return@search
-                        transientLinkUid = null
-                        model = model.editStudentNumber(studentNum).copy(busy = true)
-                        scope.launch {
-                            try {
-                                val resp = ApiClient.api.lookupStudent(authHeader, studentNum)
-                                val data = resp.body()?.data
-                                if (resp.isSuccessful && data != null) {
-                                    model = model.copy(busy = false, linkStudent = data)
-                                } else {
-                                    model = model.copy(busy = false, errorBanner = gateError(resp.code(), "Student lookup"))
-                                }
-                            } catch (e: Exception) {
-                                model = model.copy(busy = false, errorBanner = "Could not reach server. Retry Find Student.")
-                            }
-                        }
-                    },
-                    onSelectVehicle = { v ->
-                        model = model.copy(selectedVehicle = v, uiState = GateUiState.CONFIRM_PHYSICAL)
-                    },
-                    onConfirmPhysicalPlate = {
-                        scope.launch {
-                            val authHeader = bearer ?: return@launch
-                            if (model.busy || model.uiState != GateUiState.CONFIRM_PHYSICAL) return@launch
-                            val cardRef = currentCardRef ?: return@launch
-                            val vehicle = model.selectedVehicle ?: return@launch
-                            val eventId = UUID.randomUUID().toString()
-                            model = model.copy(busy = true, errorBanner = null)
-                            try {
-                                val resp = ApiClient.api.submitDecision(
-                                    bearer = authHeader,
-                                    idempotencyKey = eventId,
-                                    body = GateDecisionRequest(
-                                        eventId = eventId,
-                                        direction = model.mode.name,
-                                        cardRef = cardRef,
-                                        vehicleId = vehicle.id,
-                                        gateId = BuildConfig.DEFAULT_GATE_ID,
-                                        deviceId = BuildConfig.DEFAULT_DEVICE_ID,
-                                        physicalPlateConfirmed = true,
-                                        clientTime = Instant.now().toString(),
-                                    ),
-                                )
-                                val data = resp.body()?.data
-                                if (resp.isSuccessful && data != null) {
-                                    val authorized = data.decision == "AUTHORIZED"
-                                    model = model.copy(
-                                        busy = false,
-                                        uiState = if (authorized) GateUiState.AUTHORIZED else GateUiState.DENIED,
-                                        decisionLabel = data.decision,
-                                        reasonCode = data.reasonCode,
-                                        lastPlateDisplay = vehicle.plateDisplay,
-                                    )
-                                    currentCardRef = null
-                                } else {
-                                    model = model.copy(busy = false, errorBanner = "Decision error HTTP ${resp.code()}")
-                                }
-                            } catch (e: Exception) {
-                                model = model.copy(busy = false, errorBanner = "Network error: ${e.message}")
-                            }
-                        }
-                    },
-                    onConfirmCardLink = link@{
-                        val authHeader = bearer ?: return@link
-                        val student = model.linkStudent ?: return@link
-                        val uidHex = transientLinkUid ?: return@link
-                        if (model.busy || model.mode != GateMode.LINK || !model.canLink ||
-                            readerClient.status.value.state != ReaderConnectionState.CONNECTED
-                        ) return@link
-                        model = model.copy(busy = true, errorBanner = null)
-                        transientLinkUid = null
-                        scope.launch {
-                            try {
-                                val resp = ApiClient.api.linkCard(
-                                    bearer = authHeader,
-                                    body = LinkCardRequest(
-                                        studentId = student.id,
-                                        uidHex = uidHex,
-                                        gateId = BuildConfig.DEFAULT_GATE_ID,
-                                        deviceId = BuildConfig.DEFAULT_DEVICE_ID,
-                                        verificationConfirmed = true,
-                                        eventId = UUID.randomUUID().toString(),
-                                    ),
-                                )
-                                val linked = resp.body()?.data
-                                if (resp.isSuccessful && linked?.studentId == student.id && linked.studentStatus == "ACTIVE") {
-                                    model = model.copy(
-                                        busy = false,
-                                        linkCardUidPending = false,
-                                        linkStudent = null,
-                                        uiState = GateUiState.AUTHORIZED,
-                                        decisionLabel = "CARD LINKED",
-                                        reasonCode = "STUDENT_ACTIVE",
-                                    )
-                                } else {
-                                    model = model.copy(
-                                        busy = false,
-                                        linkCardUidPending = false,
-                                        errorBanner = gateError(resp.code(), "Link"),
-                                    )
-                                }
-                            } catch (_: Exception) {
-                                model = model.copy(
-                                    busy = false,
-                                    linkCardUidPending = false,
-                                    linkStudent = null,
-                                    errorBanner = "Link not confirmed. Find the student again to check card status.",
-                                )
-                            }
-                        }
-                    },
-                    onResetNextScan = { if (!model.busy) resetScanState() },
-                    onLogout = {
-                        attempt = 0
-                        accessToken = null
-                        currentCardRef = null
-                        transientLinkUid = null
-                        model = GatekeeperScreenModel()
-                    },
-                )
+        val appContext = applicationContext
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return GatekeeperViewModel(
+                    repository = RealGateRepository(),
+                    simulation = PlatformSimulationProvider.create(),
+                    sessionStore = SecureSessionStore(appContext),
+                    historyStore = LocalHistoryStore(appContext),
+                ) as T
             }
         }
-    }
 
-    private fun gateError(code: Int, action: String): String = when (code) {
-        400 -> if (action == "Student lookup") "Check the exact Student ID." else "Check the card data and gate settings."
-        401 -> "Session expired (HTTP 401). Sign out and sign in again."
-        403 -> "Access denied. Ask an admin to check the gate and device assignment."
-        404 -> "Student not found. Check the exact Student ID."
-        409 -> "Card or student already linked, or account suspended. Check with an admin."
-        else -> "$action failed (HTTP $code). Check the connection and retry."
+        setContent {
+            GaadiAddaTheme {
+                val vm: GatekeeperViewModel = viewModel(factory = factory)
+                val uiState by vm.state.collectAsState()
+
+                val activeSource: ScanSource = remember(uiState.transportKind) {
+                    when (uiState.transportKind) {
+                        TransportKind.BLE_ESP32 -> Esp32BleGattClient(appContext)
+                        TransportKind.SPP_HC05 -> Hc05SppScanSource(appContext)
+                    }
+                }
+                val readerStatus by activeSource.status.collectAsState()
+
+                LaunchedEffect(readerStatus) {
+                    vm.updateReaderStatus(readerStatus)
+                }
+
+                var connectAttempt by remember { mutableIntStateOf(0) }
+                val btPermissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestMultiplePermissions()
+                ) { connectAttempt++ }
+
+                fun requestConnect() {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !activeSource.hasPermission()) {
+                        btPermissionLauncher.launch(
+                            arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+                        )
+                    } else {
+                        connectAttempt++
+                    }
+                }
+
+                DisposableEffect(activeSource) {
+                    onDispose { activeSource.disconnect() }
+                }
+
+                LaunchedEffect(uiState.authenticated, activeSource, connectAttempt, uiState.simulationEnabled) {
+                    if (!uiState.authenticated || uiState.simulationEnabled || connectAttempt == 0) {
+                        return@LaunchedEffect
+                    }
+                    activeSource.connectAndListen { event ->
+                        vm.onCardScanned(event.uidHex, simulated = false)
+                    }
+                }
+
+                if (!uiState.authenticated) {
+                    GatekeeperLoginScreen(
+                        busy = uiState.busy,
+                        error = uiState.errorBanner,
+                        apiBaseUrl = uiState.apiBaseUrl,
+                        onLogin = { login, password -> vm.login(login, password) },
+                    )
+                } else {
+                    GatekeeperDashboardScreen(
+                        model = uiState,
+                        onNavigate = { vm.navigate(it) },
+                        onModeSelected = { vm.selectMode(it) },
+                        onTransportSelected = {
+                            activeSource.disconnect()
+                            connectAttempt = 0
+                            vm.selectTransport(it)
+                        },
+                        onConnectReader = { requestConnect() },
+                        onDisconnectReader = {
+                            connectAttempt = 0
+                            activeSource.disconnect()
+                        },
+                        onToggleSimulation = { enabled ->
+                            if (enabled) activeSource.disconnect()
+                            vm.toggleSimulationMode(enabled)
+                        },
+                        onRunSimScenario = { vm.runSimulatedScenario(it) },
+                        onResetSimFixtures = { vm.resetSimulatedFixtures() },
+                        onStudentNumberChanged = { vm.onStudentNumberChanged(it) },
+                        onSearchStudentForLink = { vm.searchStudentForLink(it) },
+                        onSelectVehicle = { vm.selectVehicle(it.id) },
+                        onPlateMismatch = { vm.reportPlateMismatch() },
+                        onConfirmPhysicalPlate = { vm.confirmPhysicalPlate() },
+                        onRetryPending = { vm.retryPendingSubmission() },
+                        onConfirmCardLink = { vm.confirmCardLink() },
+                        onUpdateSettings = { url, gate, dev -> vm.updateSettings(url, gate, dev) },
+                        onResetNextScan = { vm.nextScan() },
+                        onLogout = {
+                            connectAttempt = 0
+                            activeSource.disconnect()
+                            vm.logout()
+                        },
+                    )
+                }
+            }
+        }
     }
 }

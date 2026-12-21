@@ -10,8 +10,37 @@ import retrofit2.http.Query
 data class ApiEnvelope<T>(val data: T)
 
 data class LoginRequest(val login: String, val password: String, val clientType: String = "android")
-data class LoginUser(val accountId: String, val campusId: String, val login: String, val role: String, val status: String)
-data class LoginResponse(val accessToken: String, val refreshToken: String?, val expiresIn: Int, val user: LoginUser)
+data class LoginUser(
+    val accountId: String,
+    val campusId: String,
+    val login: String,
+    val role: String,
+    val status: String,
+)
+data class LoginResponse(
+    val accessToken: String,
+    val refreshToken: String?,
+    val expiresIn: Int,
+    val user: LoginUser,
+)
+
+data class RefreshRequest(val refreshToken: String)
+data class RefreshResponse(
+    val accessToken: String,
+    val refreshToken: String?,
+    val expiresIn: Int,
+)
+
+data class LogoutRequest(val refreshToken: String?)
+data class LogoutResponse(val loggedOut: Boolean)
+
+data class MeResponse(
+    val accountId: String,
+    val campusId: String,
+    val login: String,
+    val role: String,
+    val status: String,
+)
 
 data class StudentLookup(
     val id: String,
@@ -33,7 +62,12 @@ data class LinkCardRequest(
     val verificationConfirmed: Boolean,
     val eventId: String,
 )
-data class LinkCardResponse(val cardId: String, val studentId: String, val studentStatus: String, val linkedAt: String)
+data class LinkCardResponse(
+    val cardId: String,
+    val studentId: String,
+    val studentStatus: String,
+    val linkedAt: String,
+)
 
 data class ResolveCardRequest(val uidHex: String, val gateId: String, val deviceId: String)
 data class MinimalStudent(val id: String, val studentNumber: String, val fullName: String)
@@ -105,12 +139,26 @@ data class OfflineSyncItem(
     val cacheGeneratedAt: String,
 )
 data class OfflineSyncBatchRequest(val events: List<OfflineSyncItem>)
-data class OfflineSyncResult(val eventId: String?, val status: String, val reasonCode: String, val idempotentReplay: Boolean? = null)
+data class OfflineSyncResult(
+    val eventId: String?,
+    val status: String,
+    val reasonCode: String,
+    val idempotentReplay: Boolean? = null,
+)
 data class OfflineSyncBatchResponse(val results: List<OfflineSyncResult>)
 
 interface GatekeeperApi {
     @POST("api/v1/auth/login")
     suspend fun login(@Body body: LoginRequest): Response<ApiEnvelope<LoginResponse>>
+
+    @POST("api/v1/auth/refresh")
+    suspend fun refresh(@Body body: RefreshRequest): Response<ApiEnvelope<RefreshResponse>>
+
+    @POST("api/v1/auth/logout")
+    suspend fun logout(@Body body: LogoutRequest): Response<ApiEnvelope<LogoutResponse>>
+
+    @GET("api/v1/me")
+    suspend fun me(@Header("Authorization") bearer: String): Response<ApiEnvelope<MeResponse>>
 
     @GET("api/v1/gate/students")
     suspend fun lookupStudent(
