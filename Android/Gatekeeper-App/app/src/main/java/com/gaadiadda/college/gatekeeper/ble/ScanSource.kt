@@ -24,5 +24,6 @@ interface ScanSource {
     val status: StateFlow<ReaderStatus>
     fun hasPermission(): Boolean
     suspend fun connectAndListen(onScan: (ScanEvent) -> Unit)
+    fun resetDedupe() {}
     fun disconnect()
 }

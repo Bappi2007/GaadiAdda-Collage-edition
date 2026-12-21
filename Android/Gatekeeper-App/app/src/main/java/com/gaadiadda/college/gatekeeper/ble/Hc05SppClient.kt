@@ -34,6 +34,13 @@ class Hc05SppClient(private val context: Context) {
     private val _status = MutableStateFlow(ReaderStatus())
     val status: StateFlow<ReaderStatus> = _status.asStateFlow()
     private var socket: BluetoothSocket? = null
+    @Volatile
+    private var clearDedupeRequested: Boolean = false
+
+    /** Allows the next card tap immediately (e.g., right after Find Student in Link mode). */
+    fun resetDedupe() {
+        clearDedupeRequested = true
+    }
 
     fun hasBluetoothPermission(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
@@ -107,6 +114,11 @@ class Hc05SppClient(private val context: Context) {
                 waitingHint.cancel()
                 partialTimeout?.cancel()
                 frames.feed(buffer, count) { uid ->
+                    if (clearDedupeRequested) {
+                        cooldown?.cancel()
+                        lastUid = null
+                        clearDedupeRequested = false
+                    }
                     when {
                         uid == null -> connected("Unreadable data. Check hex format and 9600 baud.")
                         uid == lastUid -> connected("Repeat ignored. Remove the card, wait 2 seconds and tap again.")

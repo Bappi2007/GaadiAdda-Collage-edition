@@ -33,6 +33,10 @@ class Hc05SppScanSource(context: Context) : ScanSource {
         }
     }
 
+    override fun resetDedupe() {
+        delegate.resetDedupe()
+    }
+
     override fun disconnect() {
         delegate.disconnect()
     }

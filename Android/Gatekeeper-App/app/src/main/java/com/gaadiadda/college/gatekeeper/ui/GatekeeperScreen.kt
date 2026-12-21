@@ -501,8 +501,35 @@ fun GatekeeperDashboardScreen(
                                 TextButton(onClick = onResetNextScan, enabled = !model.busy) {
                                     Text("Cancel Link", color = GaadiAddaColors.Navy)
                                 }
+                            } else if (!model.simulationEnabled && model.readerStatus.state != ReaderConnectionState.CONNECTED) {
+                                Text(
+                                    "○ Reader not connected: ${model.readerStatus.message}",
+                                    fontWeight = FontWeight.Bold,
+                                    color = GaadiAddaColors.Navy,
+                                )
+                                Button(
+                                    onClick = onConnectReader,
+                                    enabled = !model.busy && model.readerStatus.state != ReaderConnectionState.CONNECTING,
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = GaadiAddaColors.Navy,
+                                        contentColor = GaadiAddaColors.White,
+                                    ),
+                                ) {
+                                    Text(
+                                        if (model.readerStatus.state == ReaderConnectionState.CONNECTING) "Connecting…" else "Connect Reader",
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
                             } else {
                                 Text("◷ Present the student's college ID card to the reader…", fontWeight = FontWeight.SemiBold, color = GaadiAddaColors.Navy)
+                                if (!model.simulationEnabled) {
+                                    Text(
+                                        "Reader: ${model.readerStatus.message}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = GaadiAddaColors.Navy,
+                                    )
+                                }
                             }
                         }
                     }
@@ -635,6 +662,22 @@ fun GatekeeperDashboardScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = GaadiAddaColors.Navy,
                                 )
+                                if (!model.simulationEnabled && model.readerStatus.state != ReaderConnectionState.CONNECTED && !model.busy) {
+                                    Button(
+                                        onClick = onConnectReader,
+                                        enabled = model.readerStatus.state != ReaderConnectionState.CONNECTING,
+                                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = GaadiAddaColors.Navy,
+                                            contentColor = GaadiAddaColors.White,
+                                        ),
+                                    ) {
+                                        Text(
+                                            if (model.readerStatus.state == ReaderConnectionState.CONNECTING) "Connecting…" else "Connect Reader",
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

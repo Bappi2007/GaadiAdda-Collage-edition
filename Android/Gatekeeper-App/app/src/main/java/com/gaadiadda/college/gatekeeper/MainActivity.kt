@@ -85,6 +85,19 @@ class MainActivity : ComponentActivity() {
                     onDispose { activeSource.disconnect() }
                 }
 
+                LaunchedEffect(uiState.authenticated, activeSource, uiState.simulationEnabled) {
+                    if (uiState.authenticated && !uiState.simulationEnabled && connectAttempt == 0) {
+                        requestConnect()
+                    }
+                }
+
+                // Clear repeat-tap suppression when a student is ready for linking or Next Scan runs.
+                LaunchedEffect(uiState.linkStudent?.id, uiState.mode, uiState.uiState) {
+                    if (uiState.awaitingScan) {
+                        activeSource.resetDedupe()
+                    }
+                }
+
                 LaunchedEffect(uiState.authenticated, activeSource, connectAttempt, uiState.simulationEnabled) {
                     if (!uiState.authenticated || uiState.simulationEnabled || connectAttempt == 0) {
                         return@LaunchedEffect
