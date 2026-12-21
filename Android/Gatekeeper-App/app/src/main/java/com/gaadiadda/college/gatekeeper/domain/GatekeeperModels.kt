@@ -68,24 +68,45 @@ object ReasonMessages {
         "IDEMPOTENCY_CONFLICT" -> "Event ID already used with a different request."
         "RESULT_UNKNOWN" -> "Result unknown. Response was lost — retry the identical request."
         "STUDENT_ACTIVE" -> "Card linked and student activated. Zero visits created."
+        "SYNC_CONFLICT" -> "Uploaded for admin review (offline provisional entry)."
         else -> code
     }
 }
 
+data class CacheStatusSummary(
+    val statusLabel: String = "MISSING",
+    val revision: String? = null,
+    val vehicleCount: Int = 0,
+    val generatedAtIso: String? = null,
+    val expiresAtIso: String? = null,
+    val ttlSeconds: Long = 0L,
+    val ageSeconds: Long? = null,
+    val isFresh: Boolean = false,
+    val message: String = "No offline cache downloaded yet. Refresh while online.",
+)
+
 data class HistorySummary(
     val pending: Int = 0,
+    val awaitingReview: Int = 0,
     val accepted: Int = 0,
     val rejected: Int = 0,
     val conflicted: Int = 0,
+    val oldestPendingIso: String? = null,
     val items: List<LocalHistoryRecord> = emptyList(),
 ) {
     companion object {
-        fun from(items: List<LocalHistoryRecord>) = HistorySummary(
-            pending = items.count { it.syncState == SyncState.PENDING },
-            accepted = items.count { it.syncState == SyncState.ACCEPTED },
-            rejected = items.count { it.syncState == SyncState.REJECTED },
-            conflicted = items.count { it.syncState == SyncState.CONFLICT },
-            items = items,
-        )
+        fun from(items: List<LocalHistoryRecord>, queuePendingCount: Int? = null, oldestPendingIso: String? = null): HistorySummary {
+            val historyPending = items.count { it.syncState == SyncState.PENDING }
+            return HistorySummary(
+                pending = maxOf(historyPending, queuePendingCount ?: 0),
+                awaitingReview = items.count { it.syncState == SyncState.AWAITING_REVIEW },
+                accepted = items.count { it.syncState == SyncState.ACCEPTED },
+                rejected = items.count { it.syncState == SyncState.REJECTED },
+                conflicted = items.count { it.syncState == SyncState.CONFLICT },
+                oldestPendingIso = oldestPendingIso
+                    ?: items.filter { it.syncState == SyncState.PENDING }.minByOrNull { it.occurredAtIso }?.occurredAtIso,
+                items = items,
+            )
+        }
     }
 }

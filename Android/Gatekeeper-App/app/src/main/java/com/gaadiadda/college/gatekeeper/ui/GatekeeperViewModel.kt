@@ -9,11 +9,17 @@ import com.gaadiadda.college.gatekeeper.data.GateRepository
 import com.gaadiadda.college.gatekeeper.data.LinkCardRequest
 import com.gaadiadda.college.gatekeeper.data.LocalHistoryRecord
 import com.gaadiadda.college.gatekeeper.data.LocalHistoryStore
+import com.gaadiadda.college.gatekeeper.data.OfflineCacheStore
+import com.gaadiadda.college.gatekeeper.data.OfflineQueueStore
+import com.gaadiadda.college.gatekeeper.data.OfflineSyncRunner
+import com.gaadiadda.college.gatekeeper.data.QueuedOfflineEvent
 import com.gaadiadda.college.gatekeeper.data.ResolveCardRequest
 import com.gaadiadda.college.gatekeeper.data.SecureSessionStore
 import com.gaadiadda.college.gatekeeper.data.StoredSession
+import com.gaadiadda.college.gatekeeper.data.SyncBatchOutcome
 import com.gaadiadda.college.gatekeeper.data.SyncState
 import com.gaadiadda.college.gatekeeper.domain.AppScreen
+import com.gaadiadda.college.gatekeeper.domain.CacheStatusSummary
 import com.gaadiadda.college.gatekeeper.domain.DecisionDisplay
 import com.gaadiadda.college.gatekeeper.domain.GateMode
 import com.gaadiadda.college.gatekeeper.domain.GateUiState
@@ -38,6 +44,12 @@ class GatekeeperViewModel(
     private val simulation: SimulationSupport,
     private val sessionStore: SecureSessionStore? = null,
     private val historyStore: LocalHistoryStore? = null,
+    private val cacheStore: OfflineCacheStore? = null,
+    private val queueStore: OfflineQueueStore? = null,
+    private val onScheduleSync: (() -> Unit)? = null,
+    private val onSyncConfigChanged: ((baseUrl: String, gateId: String) -> Unit)? = null,
+    private val clockWallMs: () -> Long = { System.currentTimeMillis() },
+    private val clockElapsedMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     initialBaseUrl: String = BuildConfig.API_BASE_URL,
     initialGateId: String = BuildConfig.DEFAULT_GATE_ID,
     initialDeviceId: String = BuildConfig.DEFAULT_DEVICE_ID,
@@ -84,8 +96,10 @@ class GatekeeperViewModel(
                 authenticated = true,
                 staffLogin = stored.staffLogin,
                 historySummary = loadHistorySummary(),
+                cacheStatus = loadCacheSummary(),
             )
         }
+        onSyncConfigChanged?.invoke(_state.value.apiBaseUrl, _state.value.gateId)
         verifySessionOnline()
     }
 
@@ -96,7 +110,12 @@ class GatekeeperViewModel(
     fun navigate(screen: AppScreen) {
         _state.update { it.copy(screen = screen, errorBanner = null) }
         if (screen == AppScreen.HISTORY_SYNC) {
-            _state.update { it.copy(historySummary = loadHistorySummary()) }
+            _state.update {
+                it.copy(
+                    historySummary = loadHistorySummary(),
+                    cacheStatus = loadCacheSummary(),
+                )
+            }
         }
     }
 
@@ -119,13 +138,18 @@ class GatekeeperViewModel(
     }
 
     fun updateSettings(baseUrl: String, gateId: String, deviceId: String) {
+        val cleanUrl = baseUrl.trim()
+        val cleanGate = gateId.trim()
+        val cleanDevice = deviceId.trim()
+        onSyncConfigChanged?.invoke(cleanUrl, cleanGate)
         _state.update {
             it.copy(
-                apiBaseUrl = baseUrl.trim(),
-                gateId = gateId.trim(),
-                deviceId = deviceId.trim(),
+                apiBaseUrl = cleanUrl,
+                gateId = cleanGate,
+                deviceId = cleanDevice,
                 statusBanner = "Settings updated.",
-                historySummary = loadHistorySummary(),
+                historySummary = loadHistorySummary(cleanGate),
+                cacheStatus = loadCacheSummary(cleanGate),
             )
         }
     }
@@ -153,6 +177,7 @@ class GatekeeperViewModel(
                             role = data.user.role,
                         )
                     )
+                    onSyncConfigChanged?.invoke(baseUrl, _state.value.gateId)
                     _state.update {
                         it.copy(
                             authenticated = true,
@@ -162,8 +187,11 @@ class GatekeeperViewModel(
                             errorBanner = null,
                             screen = AppScreen.HOME,
                             historySummary = loadHistorySummary(),
+                            cacheStatus = loadCacheSummary(),
                         )
                     }
+                    refreshOfflineCache(silent = true)
+                    onScheduleSync?.invoke()
                 }
                 is RepoResult.Failure -> {
                     _state.update {
@@ -184,11 +212,15 @@ class GatekeeperViewModel(
         viewModelScope.launch {
             when (val res = repository.verifySession(baseUrl, token)) {
                 is RepoResult.Success -> {
-                    _state.update { it.copy(apiOnline = true, errorBanner = null) }
+                    _state.update { it.copy(apiOnline = true, errorBanner = null, cacheStatus = loadCacheSummary()) }
+                    refreshOfflineCache(silent = true)
+                    onScheduleSync?.invoke()
                 }
                 is RepoResult.Failure -> {
                     if (res.authExpired && tryRefreshToken()) {
-                        _state.update { it.copy(apiOnline = true) }
+                        _state.update { it.copy(apiOnline = true, cacheStatus = loadCacheSummary()) }
+                        refreshOfflineCache(silent = true)
+                        onScheduleSync?.invoke()
                     } else if (res.authExpired || res.httpStatus == 403) {
                         logoutInternal(res.message)
                     } else {
@@ -407,13 +439,23 @@ class GatekeeperViewModel(
                         logoutInternal("Session expired. Please sign in again.")
                         return@launch
                     }
-                    // Option D offline exit safety: never authorize offline exit automatically.
+                    // Option D offline safety: never authorize offline exit automatically,
+                    // and never infer identity/access from a vehicles-only cache snapshot.
                     val isOffline = res.code == "NETWORK_ERROR"
+                    val cacheCheck = cacheStore?.evaluateFreshness(
+                        expectedGateId = snapshot.gateId,
+                        nowWallMs = clockWallMs(),
+                        nowElapsedMs = clockElapsedMs(),
+                    )
                     val offlineHint = if (isOffline && snapshot.mode == GateMode.EXIT) {
-                        OfflinePolicy.evaluateOfflineExit(knownLocked = false, cacheFresh = false)
+                        OfflinePolicy.evaluateOfflineExit(knownLocked = false, cacheFresh = cacheCheck?.isFresh == true)
                         "Offline exit unavailable. No manual override or local PIN. Follow campus escalation procedure."
                     } else if (isOffline && snapshot.mode == GateMode.ENTRY) {
-                        "Cannot verify entry offline. No verified fresh cache available."
+                        if (cacheCheck?.isFresh == true) {
+                            "Cannot verify card offline. Cache snapshot is fresh (rev ${cacheCheck.snapshot?.cacheRevision}), but contains vehicle states only — no card/share references. Follow campus procedure."
+                        } else {
+                            "Cannot verify entry offline. ${cacheCheck?.message ?: "No verified fresh cache available."}"
+                        }
                     } else {
                         res.message
                     }
@@ -424,6 +466,7 @@ class GatekeeperViewModel(
                             apiOnline = useSim || !isOffline,
                             uiState = GateUiState.ERROR,
                             errorBanner = offlineHint,
+                            cacheStatus = loadCacheSummary(),
                         )
                     }
                 }
@@ -715,16 +758,233 @@ class GatekeeperViewModel(
         }
     }
 
+    fun refreshOfflineCache(silent: Boolean = false, allowAuthRetry: Boolean = true) {
+        val store = cacheStore ?: return
+        val token = accessToken ?: return
+        val snapshot = _state.value
+        if (!silent) {
+            _state.update { it.copy(syncBusy = true, syncBanner = null) }
+        }
+        viewModelScope.launch {
+            val res = repository.fetchCache(snapshot.apiBaseUrl, token, snapshot.gateId, snapshot.deviceId)
+            when (res) {
+                is RepoResult.Success -> {
+                    val saved = store.saveSnapshot(
+                        gateId = snapshot.gateId,
+                        response = res.data,
+                        savedAtWallMs = clockWallMs(),
+                        savedAtElapsedMs = clockElapsedMs(),
+                    )
+                    _state.update {
+                        it.copy(
+                            apiOnline = true,
+                            syncBusy = false,
+                            cacheStatus = loadCacheSummary(),
+                            syncBanner = if (silent) it.syncBanner else "Cache refreshed (rev ${saved.cacheRevision}, ${saved.vehicles.size} vehicles).",
+                        )
+                    }
+                }
+                is RepoResult.Failure -> {
+                    if (res.authExpired && allowAuthRetry && tryRefreshToken()) {
+                        refreshOfflineCache(silent = silent, allowAuthRetry = false)
+                        return@launch
+                    }
+                    _state.update {
+                        it.copy(
+                            apiOnline = if (res.code == "NETWORK_ERROR") false else it.apiOnline,
+                            syncBusy = false,
+                            cacheStatus = loadCacheSummary(),
+                            syncBanner = if (silent) it.syncBanner else res.message,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun syncOfflineQueueNow(allowAuthRetry: Boolean = true) {
+        val qStore = queueStore ?: run {
+            _state.update { it.copy(syncBanner = "Offline queue store unavailable.") }
+            return
+        }
+        val token = accessToken ?: run {
+            _state.update { it.copy(syncBanner = "Sign in to sync pending events.") }
+            return
+        }
+        val snapshot = _state.value
+        _state.update { it.copy(syncBusy = true, syncBanner = null) }
+        viewModelScope.launch {
+            val outcome = OfflineSyncRunner.syncPendingBatch(
+                repository = repository,
+                queueStore = qStore,
+                historyStore = historyStore,
+                baseUrl = snapshot.apiBaseUrl,
+                accessToken = token,
+                operatorAccountId = accountId,
+                gateId = snapshot.gateId,
+                attemptAtIso = Instant.ofEpochMilli(clockWallMs()).toString(),
+            )
+            when (outcome) {
+                is SyncBatchOutcome.NothingPending -> {
+                    _state.update {
+                        it.copy(
+                            syncBusy = false,
+                            syncBanner = "No pending offline events to sync.",
+                            historySummary = loadHistorySummary(),
+                        )
+                    }
+                }
+                is SyncBatchOutcome.Completed -> {
+                    if (outcome.remainingPending > 0) onScheduleSync?.invoke()
+                    _state.update {
+                        it.copy(
+                            apiOnline = true,
+                            syncBusy = false,
+                            syncBanner = "Synced: ${outcome.accepted} accepted, ${outcome.awaitingReview} awaiting review, ${outcome.conflicted} conflicted, ${outcome.rejected} rejected (${outcome.remainingPending} remaining).",
+                            historySummary = loadHistorySummary(),
+                        )
+                    }
+                }
+                is SyncBatchOutcome.Failed -> {
+                    if (outcome.authExpired && allowAuthRetry && tryRefreshToken()) {
+                        syncOfflineQueueNow(allowAuthRetry = false)
+                        return@launch
+                    }
+                    onScheduleSync?.invoke()
+                    _state.update {
+                        it.copy(
+                            apiOnline = if (outcome.code == "NETWORK_ERROR") false else it.apiOnline,
+                            syncBusy = false,
+                            syncBanner = "${outcome.message} (${outcome.remainingPending} pending).",
+                            historySummary = loadHistorySummary(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Option D provisional offline entry persistence gate.
+     * Writes the immutable event into the encrypted queue and local history BEFORE showing
+     * PROVISIONAL_ENTRY. Never allows provisional entry unless cache is fresh, integrity valid,
+     * card/share eligibility was verified offline, plate was physically confirmed, and no open visit exists.
+     */
+    fun queueProvisionalEntry(
+        vehicleId: String,
+        plateDisplay: String,
+        cardAccessVerifiedOffline: Boolean,
+        physicalPlateConfirmed: Boolean,
+    ): Boolean {
+        val cStore = cacheStore ?: return false
+        val qStore = queueStore ?: return false
+        val snapshot = _state.value
+        val fresh = cStore.evaluateFreshness(snapshot.gateId, clockWallMs(), clockElapsedMs())
+        val cachedVeh = fresh.snapshot?.vehicles?.firstOrNull { it.id == vehicleId }
+        val policy = OfflinePolicy.evaluateOfflineEntry(
+            cacheAgeSeconds = fresh.ageSeconds ?: Long.MAX_VALUE,
+            maxCacheTtlSeconds = fresh.snapshot?.ttlSeconds ?: 0L,
+            clockRollbackDetected = fresh.status == com.gaadiadda.college.gatekeeper.data.CacheFreshnessStatus.CLOCK_ROLLBACK,
+            integrityValid = fresh.isFresh && fresh.snapshot != null,
+            physicalPlateConfirmed = physicalPlateConfirmed,
+            vehicleAlreadyInside = cachedVeh?.hasOpenVisit == true,
+            staffDeviceActive = accountId.isNotEmpty() && snapshot.authenticated,
+        )
+        if (!policy.allowedProvisionalEntry || !cardAccessVerifiedOffline || cachedVeh == null || fresh.snapshot == null) {
+            val reason = if (!cardAccessVerifiedOffline) "CACHE_STALE" else policy.reasonCode
+            _state.update {
+                it.copy(
+                    uiState = GateUiState.DENIED,
+                    decisionLabel = "CANNOT VERIFY OFFLINE",
+                    reasonCode = reason,
+                    errorBanner = ReasonMessages.describe(reason),
+                    cacheStatus = fresh.toSummary(),
+                )
+            }
+            return false
+        }
+
+        val nowIso = Instant.ofEpochMilli(clockWallMs()).toString()
+        val eventId = UUID.randomUUID().toString()
+        val queued = QueuedOfflineEvent(
+            eventId = eventId,
+            operatorAccountId = accountId,
+            campusId = campusId,
+            gateId = snapshot.gateId,
+            deviceId = snapshot.deviceId,
+            direction = GateMode.ENTRY.name,
+            vehicleId = vehicleId,
+            plateDisplay = plateDisplay,
+            cacheRevision = fresh.snapshot.cacheRevision,
+            cacheGeneratedAtIso = fresh.snapshot.generatedAtIso,
+            occurredAtIso = nowIso,
+            localOutcome = "PROVISIONAL_ENTRY",
+        )
+        // Persist FIRST before displaying PROVISIONAL_ENTRY to the operator.
+        qStore.enqueue(queued)
+        recordLocalHistory(
+            LocalHistoryRecord(
+                eventId = eventId,
+                operatorAccountId = accountId,
+                gateId = snapshot.gateId,
+                direction = GateMode.ENTRY.name,
+                plateDisplay = plateDisplay,
+                outcome = "PROVISIONAL_ENTRY",
+                reasonCode = "OFFLINE_QUEUED",
+                syncState = SyncState.PENDING,
+                occurredAtIso = nowIso,
+                simulated = false,
+            )
+        )
+        onScheduleSync?.invoke()
+        _state.update {
+            it.copy(
+                uiState = GateUiState.PROVISIONAL_ENTRY,
+                decisionDisplay = DecisionDisplay(
+                    eventId = eventId,
+                    direction = GateMode.ENTRY,
+                    plateDisplay = plateDisplay,
+                    decision = "PROVISIONAL_ENTRY",
+                    reasonCode = "OFFLINE_QUEUED",
+                    reasonText = "Saved locally on device (not yet committed online). Will sync automatically when connected.",
+                    serverTimeIso = nowIso,
+                    simulated = false,
+                ),
+                decisionLabel = "PROVISIONAL ENTRY",
+                reasonCode = "OFFLINE_QUEUED",
+                lastPlateDisplay = plateDisplay,
+                historySummary = loadHistorySummary(),
+                cacheStatus = fresh.toSummary(),
+            )
+        }
+        return true
+    }
+
     private fun recordLocalHistory(record: LocalHistoryRecord) {
         historyStore?.append(record)
     }
 
-    private fun loadHistorySummary(): HistorySummary {
+    private fun loadCacheSummary(gateId: String = _state.value.gateId): CacheStatusSummary {
+        return cacheStore?.evaluateFreshness(gateId, clockWallMs(), clockElapsedMs())?.toSummary()
+            ?: CacheStatusSummary()
+    }
+
+    private fun loadHistorySummary(gateId: String = _state.value.gateId): HistorySummary {
         val items = if (accountId.isNotEmpty()) {
-            historyStore?.listForOperator(accountId, _state.value.gateId).orEmpty()
+            historyStore?.listForOperator(accountId, gateId).orEmpty()
         } else {
             emptyList()
         }
-        return HistorySummary.from(items)
+        val queuePending = if (accountId.isNotEmpty()) {
+            queueStore?.pendingCountForOperator(accountId, gateId)
+        } else {
+            null
+        }
+        val oldestPending = if (accountId.isNotEmpty()) {
+            queueStore?.oldestPendingForOperator(accountId, gateId)?.occurredAtIso
+        } else {
+            null
+        }
+        return HistorySummary.from(items, queuePendingCount = queuePending, oldestPendingIso = oldestPending)
     }
 }

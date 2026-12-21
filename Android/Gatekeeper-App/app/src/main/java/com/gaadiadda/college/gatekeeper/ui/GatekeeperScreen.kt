@@ -50,6 +50,7 @@ import com.gaadiadda.college.gatekeeper.data.EligibleVehicle
 import com.gaadiadda.college.gatekeeper.data.MinimalStudent
 import com.gaadiadda.college.gatekeeper.data.StudentLookup
 import com.gaadiadda.college.gatekeeper.domain.AppScreen
+import com.gaadiadda.college.gatekeeper.domain.CacheStatusSummary
 import com.gaadiadda.college.gatekeeper.domain.DecisionDisplay
 import com.gaadiadda.college.gatekeeper.domain.GateMode
 import com.gaadiadda.college.gatekeeper.domain.GateUiState
@@ -101,8 +102,11 @@ data class GatekeeperScreenModel(
     val simulationAvailable: Boolean = false,
     val simulationEnabled: Boolean = false,
     val simScenarios: List<SimScenario> = emptyList(),
-    // Device-local history summary
+    // Device-local history summary & Option D offline cache/sync state
     val historySummary: HistorySummary = HistorySummary(),
+    val cacheStatus: CacheStatusSummary = CacheStatusSummary(),
+    val syncBusy: Boolean = false,
+    val syncBanner: String? = null,
 ) {
     fun editStudentNumber(value: String) = copy(
         studentNumberInput = value,
@@ -292,6 +296,8 @@ fun GatekeeperDashboardScreen(
     onRetryPending: () -> Unit,
     onConfirmCardLink: () -> Unit,
     onUpdateSettings: (baseUrl: String, gateId: String, deviceId: String) -> Unit,
+    onRefreshCache: () -> Unit = {},
+    onSyncNow: () -> Unit = {},
     onResetNextScan: () -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -373,7 +379,11 @@ fun GatekeeperDashboardScreen(
                 onToggleSimulation = onToggleSimulation,
                 onResetSimFixtures = onResetSimFixtures,
             )
-            AppScreen.HISTORY_SYNC -> HistorySyncScreen(model = model)
+            AppScreen.HISTORY_SYNC -> HistorySyncScreen(
+                model = model,
+                onRefreshCache = onRefreshCache,
+                onSyncNow = onSyncNow,
+            )
             AppScreen.SETTINGS -> SettingsScreen(
                 model = model,
                 onSave = onUpdateSettings,
@@ -844,22 +854,98 @@ private fun ReaderScreen(
 }
 
 @Composable
-private fun HistorySyncScreen(model: GatekeeperScreenModel) {
+private fun HistorySyncScreen(
+    model: GatekeeperScreenModel,
+    onRefreshCache: () -> Unit,
+    onSyncNow: () -> Unit,
+) {
     val s = model.historySummary
-    BrandCard {
-        Text("Device-Local History & Sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
+    val c = model.cacheStatus
+
+    BrandCard(highlighted = !c.isFresh) {
+        Text("Offline Cache Snapshot (Option D)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
+        val cacheIcon = if (c.isFresh) "●" else "○"
         Text(
-            "Note: No gatekeeper history endpoint exists in the current API contract. This shows only records created on this device by ${model.staffLogin}.",
+            "$cacheIcon Status: ${c.statusLabel}  •  Vehicles: ${c.vehicleCount}",
+            fontWeight = FontWeight.Bold,
+            color = GaadiAddaColors.Navy,
+        )
+        if (!c.revision.isNullOrBlank()) {
+            Text("Revision: ${c.revision}  •  TTL: ${c.ttlSeconds}s", style = MaterialTheme.typography.bodySmall, color = GaadiAddaColors.Navy)
+        }
+        if (!c.generatedAtIso.isNullOrBlank()) {
+            Text("Generated: ${formatIst(c.generatedAtIso)}", style = MaterialTheme.typography.bodySmall, color = GaadiAddaColors.Navy)
+        }
+        if (!c.expiresAtIso.isNullOrBlank()) {
+            Text("Expires: ${formatIst(c.expiresAtIso)}", style = MaterialTheme.typography.bodySmall, color = GaadiAddaColors.Navy)
+        }
+        Text(c.message, style = MaterialTheme.typography.bodySmall, color = GaadiAddaColors.Navy)
+        Text(
+            "Contract note: Current /api/v1/gate/cache stores encrypted vehicle states only (no raw UIDs or card/share digests). Offline card identity verification remains blocked until the server supplies keyed card/share references.",
+            style = MaterialTheme.typography.bodySmall,
+            color = GaadiAddaColors.Navy,
+        )
+        Button(
+            onClick = onRefreshCache,
+            enabled = !model.syncBusy && !model.busy,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = GaadiAddaColors.Navy,
+                contentColor = GaadiAddaColors.White,
+                disabledContainerColor = GaadiAddaColors.LightGrey,
+                disabledContentColor = GaadiAddaColors.Navy,
+            ),
+        ) {
+            Text(if (model.syncBusy) "Working…" else "↻ Refresh Offline Cache", fontWeight = FontWeight.Bold)
+        }
+    }
+
+    BrandCard {
+        Text("Device-Local History & Cloud Sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = GaadiAddaColors.Navy)
+        Text(
+            "Operator scope: ${model.staffLogin}. Pending offline events survive restart and logout without being exposed to another operator.",
             style = MaterialTheme.typography.bodySmall,
             color = GaadiAddaColors.Navy,
         )
         Text(
-            "Pending: ${s.pending}  •  Accepted: ${s.accepted}  •  Rejected: ${s.rejected}  •  Conflicted: ${s.conflicted}",
+            "Pending: ${s.pending}  •  Awaiting Review: ${s.awaitingReview}",
             fontWeight = FontWeight.Bold,
             color = GaadiAddaColors.Navy,
         )
         Text(
-            "Option D Offline Policy: Manual offline exit exceptions are DISABLED. No cached exit approval or local PIN.",
+            "Accepted: ${s.accepted}  •  Conflicted: ${s.conflicted}  •  Rejected: ${s.rejected}",
+            fontWeight = FontWeight.Bold,
+            color = GaadiAddaColors.Navy,
+        )
+        if (!s.oldestPendingIso.isNullOrBlank()) {
+            Text(
+                "Oldest pending: ${formatIst(s.oldestPendingIso)}",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = GaadiAddaColors.Navy,
+            )
+        }
+        if (!model.syncBanner.isNullOrBlank()) {
+            Text("● ${model.syncBanner}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = GaadiAddaColors.Navy)
+        }
+        Button(
+            onClick = onSyncNow,
+            enabled = !model.syncBusy && !model.busy,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (s.pending > 0) GaadiAddaColors.Orange else GaadiAddaColors.Navy,
+                contentColor = if (s.pending > 0) GaadiAddaColors.Navy else GaadiAddaColors.White,
+                disabledContainerColor = GaadiAddaColors.LightGrey,
+                disabledContentColor = GaadiAddaColors.Navy,
+            ),
+        ) {
+            Text(
+                if (model.syncBusy) "Syncing…" else if (s.pending > 0) "↻ Sync Now (${s.pending} Pending)" else "↻ Sync Now",
+                fontWeight = FontWeight.ExtraBold,
+            )
+        }
+        Text(
+            "Option D Offline Policy: Manual offline exit exceptions are DISABLED. No cached exit approval, override, or local PIN.",
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = GaadiAddaColors.Navy,

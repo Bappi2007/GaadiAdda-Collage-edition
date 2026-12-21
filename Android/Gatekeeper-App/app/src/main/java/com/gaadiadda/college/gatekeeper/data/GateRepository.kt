@@ -15,6 +15,8 @@ interface GateRepository {
     suspend fun linkCard(baseUrl: String, accessToken: String, request: LinkCardRequest): RepoResult<LinkCardResponse>
     suspend fun resolveCard(baseUrl: String, accessToken: String, request: ResolveCardRequest): RepoResult<ResolveCardResponse>
     suspend fun submitDecision(baseUrl: String, accessToken: String, request: GateDecisionRequest): RepoResult<GateDecisionResponse>
+    suspend fun fetchCache(baseUrl: String, accessToken: String, gateId: String, deviceId: String): RepoResult<GateCacheResponse>
+    suspend fun syncOfflineEvents(baseUrl: String, accessToken: String, events: List<OfflineSyncItem>): RepoResult<OfflineSyncBatchResponse>
 }
 
 private data class ApiErrorBody(val error: ApiErrorDetail?)
@@ -215,6 +217,59 @@ class RealGateRepository : GateRepository {
             RepoResult.Failure("RESULT_UNKNOWN", ReasonMessages.describe("RESULT_UNKNOWN"), resultUnknown = true)
         } catch (_: Exception) {
             RepoResult.Failure("RESULT_UNKNOWN", ReasonMessages.describe("RESULT_UNKNOWN"), resultUnknown = true)
+        }
+    }
+
+    override suspend fun fetchCache(
+        baseUrl: String,
+        accessToken: String,
+        gateId: String,
+        deviceId: String,
+    ): RepoResult<GateCacheResponse> {
+        return try {
+            val resp = ApiClient.apiFor(baseUrl).fetchCache(
+                bearer = "Bearer $accessToken",
+                gateId = gateId,
+                deviceId = deviceId,
+            )
+            val data = resp.body()?.data
+            if (resp.isSuccessful && data != null) {
+                RepoResult.Success(data)
+            } else {
+                val (code, msg) = parseErrorCode(resp)
+                RepoResult.Failure(code, msg, httpStatus = resp.code(), authExpired = resp.code() == 401)
+            }
+        } catch (_: IOException) {
+            RepoResult.Failure("NETWORK_ERROR", "Cannot reach server to refresh offline cache.")
+        } catch (_: Exception) {
+            RepoResult.Failure("SERVICE_UNAVAILABLE", "Offline cache refresh failed. Retry.")
+        }
+    }
+
+    override suspend fun syncOfflineEvents(
+        baseUrl: String,
+        accessToken: String,
+        events: List<OfflineSyncItem>,
+    ): RepoResult<OfflineSyncBatchResponse> {
+        if (events.size > OfflineQueueStore.MAX_BATCH_SIZE) {
+            return RepoResult.Failure("VALIDATION_ERROR", "Offline sync batch exceeds max 50 events.")
+        }
+        return try {
+            val resp = ApiClient.apiFor(baseUrl).syncOfflineEvents(
+                bearer = "Bearer $accessToken",
+                body = OfflineSyncBatchRequest(events = events),
+            )
+            val data = resp.body()?.data
+            if (resp.isSuccessful && data != null) {
+                RepoResult.Success(data)
+            } else {
+                val (code, msg) = parseErrorCode(resp)
+                RepoResult.Failure(code, msg, httpStatus = resp.code(), authExpired = resp.code() == 401)
+            }
+        } catch (_: IOException) {
+            RepoResult.Failure("NETWORK_ERROR", "Server unreachable. Queued events remain safe on device.")
+        } catch (_: Exception) {
+            RepoResult.Failure("SERVICE_UNAVAILABLE", "Sync failed. Queued events will retry automatically.")
         }
     }
 }

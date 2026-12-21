@@ -24,6 +24,8 @@ import com.gaadiadda.college.gatekeeper.ble.Hc05SppScanSource
 import com.gaadiadda.college.gatekeeper.ble.PairedBluetoothDevice
 import com.gaadiadda.college.gatekeeper.ble.ScanSource
 import com.gaadiadda.college.gatekeeper.data.LocalHistoryStore
+import com.gaadiadda.college.gatekeeper.data.OfflineCacheStore
+import com.gaadiadda.college.gatekeeper.data.OfflineQueueStore
 import com.gaadiadda.college.gatekeeper.data.RealGateRepository
 import com.gaadiadda.college.gatekeeper.data.SecureSessionStore
 import com.gaadiadda.college.gatekeeper.debug.PlatformSimulationProvider
@@ -32,6 +34,8 @@ import com.gaadiadda.college.gatekeeper.ui.GatekeeperDashboardScreen
 import com.gaadiadda.college.gatekeeper.ui.GatekeeperLoginScreen
 import com.gaadiadda.college.gatekeeper.ui.GatekeeperViewModel
 import com.gaadiadda.college.gatekeeper.ui.theme.GaadiAddaTheme
+import com.gaadiadda.college.gatekeeper.work.OfflineSyncConfig
+import com.gaadiadda.college.gatekeeper.work.OfflineSyncScheduler
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,6 +43,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val appContext = applicationContext
+        OfflineSyncScheduler.ensurePeriodic(appContext)
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -47,6 +52,10 @@ class MainActivity : ComponentActivity() {
                     simulation = PlatformSimulationProvider.create(),
                     sessionStore = SecureSessionStore(appContext),
                     historyStore = LocalHistoryStore(appContext),
+                    cacheStore = OfflineCacheStore(appContext),
+                    queueStore = OfflineQueueStore(appContext),
+                    onScheduleSync = { OfflineSyncScheduler.enqueueOneTime(appContext) },
+                    onSyncConfigChanged = { baseUrl, gateId -> OfflineSyncConfig.save(appContext, baseUrl, gateId) },
                 ) as T
             }
         }
@@ -171,6 +180,8 @@ class MainActivity : ComponentActivity() {
                         onRetryPending = { vm.retryPendingSubmission() },
                         onConfirmCardLink = { vm.confirmCardLink() },
                         onUpdateSettings = { url, gate, dev -> vm.updateSettings(url, gate, dev) },
+                        onRefreshCache = { vm.refreshOfflineCache(silent = false) },
+                        onSyncNow = { vm.syncOfflineQueueNow() },
                         onResetNextScan = { vm.nextScan() },
                         onLogout = {
                             connectAttempt = 0

@@ -6,6 +6,7 @@ import com.google.gson.reflect.TypeToken
 
 enum class SyncState {
     PENDING,
+    AWAITING_REVIEW,
     ACCEPTED,
     CONFLICT,
     REJECTED,
