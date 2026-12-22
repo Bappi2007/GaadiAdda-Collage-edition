@@ -45,14 +45,31 @@ private class DebugSimulationSupport : SimulationSupport {
         semester = 4,
         status = "PENDING_VERIFICATION",
         cardLinked = false,
+        memberType = "STUDENT",
+        mobileNumber = "9876500003",
+    )
+    private val pendingFaculty = StudentLookup(
+        id = "sim-faculty-1",
+        studentNumber = "9876500001",
+        fullName = "Prof. Synthetic Faculty",
+        department = "Computer Science",
+        branch = "FACULTY",
+        academicYear = 1,
+        semester = 1,
+        status = "PENDING_VERIFICATION",
+        cardLinked = false,
+        memberType = "FACULTY",
+        mobileNumber = "9876500001",
     )
     private var studentCLinked = false
+    private var facultyLinked = false
     private val lostEventIdsTriggered = mutableSetOf<String>()
     private val committedDecisions = mutableMapOf<String, Pair<GateDecisionRequest, GateDecisionResponse>>()
     private val openVisits = mutableSetOf("sim-veh-locked", "sim-veh-lost")
 
     override fun resetFixtures() {
         studentCLinked = false
+        facultyLinked = false
         lostEventIdsTriggered.clear()
         committedDecisions.clear()
         openVisits.clear()
@@ -62,20 +79,27 @@ private class DebugSimulationSupport : SimulationSupport {
 
     override fun lookupStudent(studentNumber: String): RepoResult<StudentLookup> {
         val norm = studentNumber.trim().uppercase()
-        return when (norm) {
-            "TEST-C" -> RepoResult.Success(
+        val mobileNorm = norm.replace(Regex("[\\s\\-()]"), "").removePrefix("+")
+        return when {
+            norm == "TEST-C" || mobileNorm == "9876500003" -> RepoResult.Success(
                 pendingStudent.copy(
                     status = if (studentCLinked) "ACTIVE" else "PENDING_VERIFICATION",
                     cardLinked = studentCLinked,
                 )
             )
-            "TEST-A" -> RepoResult.Success(
-                StudentLookup("sim-student-a", "TEST-A", "Synthetic Student A", "CS", "CSE", 3, 6, "ACTIVE", true)
+            mobileNorm == "9876500001" -> RepoResult.Success(
+                pendingFaculty.copy(
+                    status = if (facultyLinked) "ACTIVE" else "PENDING_VERIFICATION",
+                    cardLinked = facultyLinked,
+                )
             )
-            "TEST-B" -> RepoResult.Success(
-                StudentLookup("sim-student-b", "TEST-B", "Synthetic Student B", "CS", "IT", 2, 4, "ACTIVE", true)
+            norm == "TEST-A" -> RepoResult.Success(
+                StudentLookup("sim-student-a", "TEST-A", "Synthetic Student A", "CS", "CSE", 3, 6, "ACTIVE", true, "STUDENT", "9876500000")
             )
-            else -> RepoResult.Failure("NOT_FOUND", "Simulated student not found. Try TEST-C.", httpStatus = 404)
+            norm == "TEST-B" -> RepoResult.Success(
+                StudentLookup("sim-student-b", "TEST-B", "Synthetic Student B", "CS", "IT", 2, 4, "ACTIVE", true, "STUDENT", "9876500002")
+            )
+            else -> RepoResult.Failure("NOT_FOUND", "Simulated record not found. Try TEST-C (student) or 9876500001 (faculty).", httpStatus = 404)
         }
     }
 
@@ -87,8 +111,12 @@ private class DebugSimulationSupport : SimulationSupport {
         if (request.studentId == "sim-student-c" && studentCLinked) {
             return RepoResult.Failure("CARD_ALREADY_LINKED", ReasonMessages.describe("CARD_ALREADY_LINKED"), httpStatus = 409)
         }
+        if (request.studentId == "sim-faculty-1" && facultyLinked) {
+            return RepoResult.Failure("CARD_ALREADY_LINKED", ReasonMessages.describe("CARD_ALREADY_LINKED"), httpStatus = 409)
+        }
         linkedCards[uid] = request.studentId
         if (request.studentId == "sim-student-c") studentCLinked = true
+        if (request.studentId == "sim-faculty-1") facultyLinked = true
         return RepoResult.Success(
             LinkCardResponse(
                 cardId = UUID.randomUUID().toString(),

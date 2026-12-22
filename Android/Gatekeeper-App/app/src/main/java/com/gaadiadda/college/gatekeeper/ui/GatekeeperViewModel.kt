@@ -284,6 +284,12 @@ class GatekeeperViewModel(
         resetScanState(nextMode = mode)
     }
 
+    fun setLinkSearchFaculty(isFaculty: Boolean) {
+        if (_state.value.busy) return
+        invalidatePendingOperation()
+        _state.update { it.withLinkSearchFaculty(isFaculty) }
+    }
+
     fun onStudentNumberChanged(value: String) {
         if (_state.value.busy) return
         transientLinkUid = null
@@ -291,8 +297,19 @@ class GatekeeperViewModel(
     }
 
     fun searchStudentForLink(studentNumber: String) {
-        val query = studentNumber.trim()
+        val isFacultySearch = _state.value.linkSearchFaculty
+        val query = if (isFacultySearch) {
+            studentNumber.trim().replace(Regex("[\\s\\-()]"), "").removePrefix("+")
+        } else {
+            studentNumber.trim()
+        }
         if (query.isEmpty() || _state.value.busy || _state.value.mode != GateMode.LINK) return
+        if (isFacultySearch && !query.matches(Regex("^[0-9]{10,15}$"))) {
+            _state.update {
+                it.copy(errorBanner = "Enter a valid Faculty Mobile Number (10–15 digits).")
+            }
+            return
+        }
         val op = invalidatePendingOperation()
         transientLinkUid = null
         _state.update { it.editStudentNumber(query).copy(busy = true, errorBanner = null) }
@@ -344,7 +361,11 @@ class GatekeeperViewModel(
                 _state.update {
                     it.copy(
                         linkCapturedUidHex = null,
-                        errorBanner = "Find the student by exact Student ID first, then tap the card.",
+                        errorBanner = if (snapshot.linkSearchFaculty) {
+                            "Find the faculty member by Mobile Number first, then tap the card."
+                        } else {
+                            "Find the student by exact Student ID (or mobile number) first, then tap the card."
+                        },
                     )
                 }
             }

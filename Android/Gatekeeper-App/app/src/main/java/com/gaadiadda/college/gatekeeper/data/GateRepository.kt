@@ -125,16 +125,16 @@ class RealGateRepository : GateRepository {
             } else {
                 val (code, msg) = parseErrorCode(resp)
                 val friendly = when (resp.code()) {
-                    404 -> "Student not found. Check the exact Student ID."
+                    404 -> "No student or faculty member found. Check the exact Student ID or Mobile Number."
                     401 -> "Session expired. Please sign in again."
                     else -> msg
                 }
                 RepoResult.Failure(code, friendly, httpStatus = resp.code(), authExpired = resp.code() == 401)
             }
         } catch (_: IOException) {
-            RepoResult.Failure("NETWORK_ERROR", "Could not reach server. Retry student lookup.")
+            RepoResult.Failure("NETWORK_ERROR", "Could not reach server. Retry lookup.")
         } catch (_: Exception) {
-            RepoResult.Failure("SERVICE_UNAVAILABLE", "Student lookup failed. Retry.")
+            RepoResult.Failure("SERVICE_UNAVAILABLE", "Lookup failed. Retry.")
         }
     }
 

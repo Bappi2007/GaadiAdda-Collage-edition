@@ -91,7 +91,7 @@
       "post": { "summary": "Grant permanent or temporary share (owner only)", "responses": { "201": { "description": "Created" } } }
     },
     "/api/v1/vehicles/{id}/shares/{shareId}": { "delete": { "summary": "Revoke share (owner only)", "responses": { "200": { "description": "Revoked" } } } },
-    "/api/v1/gate/students": { "get": { "summary": "Exact studentNumber lookup (gatekeeper)", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/gate/students": { "get": { "summary": "Exact studentNumber or mobileNumber lookup for student/faculty RFID linking (gatekeeper)", "responses": { "200": { "description": "OK" } } } },
     "/api/v1/gate/cards/link": { "post": { "summary": "In-person verified RFID link (activates student)", "responses": { "201": { "description": "Linked" }, "409": { "description": "CARD_ALREADY_LINKED" } } } },
     "/api/v1/gate/cards/resolve": { "post": { "summary": "Resolve RFID UID to opaque scoped cardRef + eligible plates", "responses": { "200": { "description": "OK" } } } },
     "/api/v1/gate/decisions": { "post": { "summary": "Atomic idempotent ENTRY/EXIT decision (lock denies everyone)", "responses": { "200": { "description": "AUTHORIZED or DENIED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GateDecisionResponse" } } } }, "409": { "description": "IDEMPOTENCY_CONFLICT" } } } },

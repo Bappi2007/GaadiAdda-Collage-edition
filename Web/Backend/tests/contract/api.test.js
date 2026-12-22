@@ -716,5 +716,17 @@ describe("GaadiAdda College Edition M1/M2 contract tests", () => {
     assert.equal(meRes.json.data.department, "Computer Science");
     assert.equal(meRes.json.data.studentNumber, facMobile);
     assert.equal(meRes.json.data.mobileNumber, facMobile);
+
+    // Gatekeeper lookup by faculty mobile number (including formatting spaces) returns FACULTY details
+    const formattedMobile = `${facMobile.slice(0, 5)} ${facMobile.slice(5)}`;
+    const gkLookup = await api(
+      `/api/v1/gate/students?studentNumber=${encodeURIComponent(formattedMobile)}`,
+      { token: gkToken }
+    );
+    assert.equal(gkLookup.status, 200);
+    assert.equal(gkLookup.json.data.memberType, "FACULTY");
+    assert.equal(gkLookup.json.data.mobileNumber, facMobile);
+    assert.equal(gkLookup.json.data.studentNumber, facMobile);
+    assert.equal(gkLookup.json.data.department, "Computer Science");
   });
 });

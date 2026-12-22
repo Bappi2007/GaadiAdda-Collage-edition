@@ -15,6 +15,7 @@ import { AppError, asyncHandler, sendData } from "../utils/errors.js";
 import {
   isUuid,
   isValidNonEmptyString,
+  normalizeMobileNumber,
   normalizeStudentNumber,
   parseIsoDate,
 } from "../utils/normalize.js";
@@ -51,25 +52,39 @@ async function assertGateAndDevice(client, { campusId, accountId, gateId, device
 router.get(
   "/students",
   asyncHandler(async (req, res) => {
-    const num = normalizeStudentNumber(req.query.studentNumber);
-    if (!num) {
-      throw new AppError(400, "VALIDATION_ERROR", "Exact studentNumber query parameter is required.");
+    const rawQuery = typeof req.query.studentNumber === "string" ? req.query.studentNumber : "";
+    const num = normalizeStudentNumber(rawQuery);
+    const mobile = normalizeMobileNumber(rawQuery);
+    if (!num && !mobile) {
+      throw new AppError(
+        400,
+        "VALIDATION_ERROR",
+        "Exact studentNumber or mobile number query parameter is required."
+      );
     }
     const pool = getPool();
     const sRes = await pool.query(
-      `SELECT s.id, s.student_number, s.full_name, s.department, s.branch,
+      `SELECT s.id, s.student_number, s.mobile_number, s.full_name, s.department, s.branch,
               s.academic_year, s.semester, s.status,
               EXISTS (SELECT 1 FROM rfid_cards c WHERE c.student_id = s.id AND c.status = 'ACTIVE') AS card_linked
        FROM students s
-       WHERE s.campus_id = $1 AND s.student_number = $2`,
-      [req.auth.campusId, num]
+       WHERE s.campus_id = $1
+         AND (
+           ($2::text IS NOT NULL AND s.student_number = $2)
+           OR ($3::text IS NOT NULL AND s.mobile_number = $3)
+         )
+       ORDER BY (s.branch = 'FACULTY') DESC, s.created_at DESC
+       LIMIT 1`,
+      [req.auth.campusId, num, mobile]
     );
     const s = sRes.rows[0];
-    if (!s) throw new AppError(404, "NOT_FOUND", "Student not found.");
+    if (!s) throw new AppError(404, "NOT_FOUND", "Student or faculty member not found.");
 
     return sendData(res, {
       id: s.id,
       studentNumber: s.student_number,
+      mobileNumber: s.mobile_number ?? null,
+      memberType: s.branch === "FACULTY" ? "FACULTY" : "STUDENT",
       fullName: s.full_name,
       department: s.department,
       branch: s.branch,

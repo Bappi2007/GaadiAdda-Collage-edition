@@ -25,7 +25,7 @@ import { apiFetch, formatIst } from "./services/api.js";
 const NAV_ITEMS = [
   { key: "overview", label: "Overview", sub: "Campus activity snapshot and latest entries & exits", Icon: IconOverview },
   { key: "gate-log", label: "Entry / Exit Log", sub: "Every gate entry & exit attempt with full details", Icon: IconGateLog },
-  { key: "students", label: "Students", sub: "Registered student accounts and verification status", Icon: IconUsers },
+  { key: "students", label: "Students & Faculty", sub: "Registered student and faculty accounts and verification status", Icon: IconUsers },
   { key: "vehicles", label: "Vehicles", sub: "Registered plates and read-only owner exit locks", Icon: IconVehicle },
   { key: "visits", label: "Visits", sub: "Committed campus visits (OPEN and CLOSED)", Icon: IconVisit },
   { key: "gates", label: "Gates", sub: "Manage campus gates", Icon: IconGate },
@@ -685,7 +685,7 @@ export function App() {
                 </div>
                 <div className="kpi-card">
                   <div className="kpi-top">
-                    <span className="kpi-label">Students</span>
+                    <span className="kpi-label">Students &amp; Faculty</span>
                     <span className="kpi-icon"><IconUsers size={18} /></span>
                   </div>
                   <div className="kpi-value">{students.length}</div>
@@ -752,8 +752,8 @@ export function App() {
                   <span className="search-icon"><IconSearch size={16} /></span>
                   <input
                     id="st-search"
-                    aria-label="Filter students by Student ID or Name"
-                    placeholder="Filter by Student ID or Name"
+                    aria-label="Filter by ID, Mobile, or Name"
+                    placeholder="Filter by Student ID, Mobile, or Name"
                     value={studentSearch}
                     onChange={(e) => setStudentSearch(e.target.value)}
                   />
@@ -763,8 +763,10 @@ export function App() {
                 <table>
                   <thead>
                     <tr>
-                      <th>Student ID</th>
+                      <th>ID</th>
+                      <th>Type</th>
                       <th>Name</th>
+                      <th>Mobile</th>
                       <th>Dept / Branch</th>
                       <th>RFID</th>
                       <th>Status</th>
@@ -775,13 +777,22 @@ export function App() {
                     {students
                       .filter((s) => {
                         const q = studentSearch.trim().toLowerCase();
-                        return !q || s.studentNumber.toLowerCase().includes(q) || s.fullName.toLowerCase().includes(q);
+                        return (
+                          !q ||
+                          s.studentNumber.toLowerCase().includes(q) ||
+                          (s.mobileNumber || "").toLowerCase().includes(q) ||
+                          s.fullName.toLowerCase().includes(q)
+                        );
                       })
-                      .map((s) => (
+                      .map((s) => {
+                        const isFac = s.memberType === "FACULTY" || s.branch === "FACULTY";
+                        return (
                         <tr key={s.id}>
                           <td className="cell-primary">{s.studentNumber}</td>
+                          <td><StatusBadge status={isFac ? "FACULTY" : "STUDENT"} /></td>
                           <td>{s.fullName}</td>
-                          <td>{s.department} / {s.branch}</td>
+                          <td>{s.mobileNumber || "—"}</td>
+                          <td>{isFac ? s.department : `${s.department} / ${s.branch}`}</td>
                           <td>{s.cardLinked ? "Linked" : "Unlinked"}</td>
                           <td><StatusBadge status={s.status} /></td>
                           <td>
@@ -795,7 +806,7 @@ export function App() {
                                     path: `/api/v1/admin/students/${s.id}/status`,
                                     method: "PATCH",
                                     body: { status: "SUSPENDED" },
-                                    successMessage: `Student ${s.studentNumber} suspended.`,
+                                    successMessage: `${isFac ? "Faculty" : "Student"} ${s.studentNumber} suspended.`,
                                   })
                                 }
                               >
@@ -811,7 +822,7 @@ export function App() {
                                     path: `/api/v1/admin/students/${s.id}/status`,
                                     method: "PATCH",
                                     body: { status: "ACTIVE" },
-                                    successMessage: `Student ${s.studentNumber} reactivated.`,
+                                    successMessage: `${isFac ? "Faculty" : "Student"} ${s.studentNumber} reactivated.`,
                                   })
                                 }
                               >
@@ -822,7 +833,8 @@ export function App() {
                             )}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                   </tbody>
                 </table>
               </div>

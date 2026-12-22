@@ -45,4 +45,38 @@ class GatekeeperScreenModelTest {
             }
         }
     }
+
+    @Test
+    fun facultyLookupMatchesFormattedMobileAndToggleClearsPendingState() {
+        val faculty = StudentLookup(
+            id = "fac-1",
+            studentNumber = "9876500001",
+            fullName = "Prof. Synthetic",
+            department = "CS",
+            branch = "FACULTY",
+            academicYear = 1,
+            semester = 1,
+            status = "PENDING_VERIFICATION",
+            cardLinked = false,
+            memberType = "FACULTY",
+            mobileNumber = "9876500001",
+        )
+        assertTrue(faculty.isFaculty)
+        assertFalse(student.isFaculty)
+
+        val facModel = GatekeeperScreenModel(
+            mode = GateMode.LINK,
+            linkSearchFaculty = true,
+            studentNumberInput = "98765 00001",
+            linkStudent = faculty,
+        )
+        assertTrue(facModel.canLink)
+        assertTrue(facModel.awaitingScan)
+
+        val toggled = facModel.copy(linkCardUidPending = true).withLinkSearchFaculty(false)
+        assertFalse(toggled.linkSearchFaculty)
+        assertNull(toggled.linkStudent)
+        assertFalse(toggled.linkCardUidPending)
+        assertFalse(toggled.awaitingScan)
+    }
 }

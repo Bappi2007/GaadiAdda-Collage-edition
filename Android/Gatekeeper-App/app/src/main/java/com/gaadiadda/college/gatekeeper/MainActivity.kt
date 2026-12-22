@@ -172,6 +172,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onRunSimScenario = { vm.runSimulatedScenario(it) },
                         onResetSimFixtures = { vm.resetSimulatedFixtures() },
+                        onLinkSearchTypeChanged = { vm.setLinkSearchFaculty(it) },
                         onStudentNumberChanged = { vm.onStudentNumberChanged(it) },
                         onSearchStudentForLink = { vm.searchStudentForLink(it) },
                         onSelectVehicle = { vm.selectVehicle(it.id) },

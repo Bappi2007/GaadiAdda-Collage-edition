@@ -52,7 +52,13 @@ data class StudentLookup(
     val semester: Int,
     val status: String,
     val cardLinked: Boolean,
-)
+    val memberType: String? = null,
+    val mobileNumber: String? = null,
+) {
+    val isFaculty: Boolean
+        get() = memberType.equals("FACULTY", ignoreCase = true) ||
+            branch.equals("FACULTY", ignoreCase = true)
+}
 
 data class LinkCardRequest(
     val studentId: String,

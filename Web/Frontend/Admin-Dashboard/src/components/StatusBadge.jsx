@@ -19,6 +19,8 @@ const MAP = {
   REVOKED: { cls: "badge-error", Icon: IconClose, label: "REVOKED" },
   REJECTED: { cls: "badge-error", Icon: IconClose, label: "REJECTED" },
   MANUAL_EXCEPTION: { cls: "badge-warning", Icon: IconAlert, label: "MANUAL EXCEPTION" },
+  FACULTY: { cls: "badge-accent", Icon: IconCheck, label: "FACULTY" },
+  STUDENT: { cls: "badge-navy", Icon: IconCheck, label: "STUDENT" },
 };
 
 export function StatusBadge({ status }) {

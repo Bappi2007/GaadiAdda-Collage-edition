@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -119,6 +120,7 @@ data class GatekeeperScreenModel(
     val eligibleVehicles: List<EligibleVehicle> = emptyList(),
     val selectedVehicle: EligibleVehicle? = null,
     // Link mode data (linkCapturedUidHex is transient in memory only — never logged or persisted)
+    val linkSearchFaculty: Boolean = false,
     val studentNumberInput: String = "",
     val linkStudent: StudentLookup? = null,
     val linkCardUidPending: Boolean = false,
@@ -140,6 +142,15 @@ data class GatekeeperScreenModel(
     val syncBusy: Boolean = false,
     val syncBanner: String? = null,
 ) {
+    fun withLinkSearchFaculty(isFaculty: Boolean) = copy(
+        linkSearchFaculty = isFaculty,
+        studentNumberInput = "",
+        linkStudent = null,
+        linkCardUidPending = false,
+        linkCapturedUidHex = null,
+        errorBanner = null,
+    )
+
     fun editStudentNumber(value: String) = copy(
         studentNumberInput = value,
         linkStudent = null,
@@ -150,8 +161,12 @@ data class GatekeeperScreenModel(
 
     val canLink: Boolean
         get() = linkStudent?.let {
-            !it.cardLinked && it.status in setOf("ACTIVE", "PENDING_VERIFICATION") &&
-                it.studentNumber.equals(studentNumberInput.trim(), ignoreCase = true)
+            val rawInput = studentNumberInput.trim()
+            val normalizedPhone = rawInput.replace(Regex("[\\s\\-()]"), "").removePrefix("+")
+            val idMatch = it.studentNumber.equals(rawInput, ignoreCase = true) ||
+                it.studentNumber.equals(normalizedPhone, ignoreCase = true) ||
+                (!it.mobileNumber.isNullOrBlank() && it.mobileNumber.equals(normalizedPhone, ignoreCase = true))
+            !it.cardLinked && it.status in setOf("ACTIVE", "PENDING_VERIFICATION") && idMatch
         } == true
 
     val awaitingScan: Boolean
@@ -308,6 +323,7 @@ fun GatekeeperDashboardScreen(
     onToggleSimulation: (Boolean) -> Unit,
     onRunSimScenario: (SimScenario) -> Unit,
     onResetSimFixtures: () -> Unit,
+    onLinkSearchTypeChanged: (Boolean) -> Unit = {},
     onStudentNumberChanged: (String) -> Unit,
     onSearchStudentForLink: (String) -> Unit,
     onSelectVehicle: (EligibleVehicle) -> Unit,
@@ -423,6 +439,7 @@ fun GatekeeperDashboardScreen(
                     },
                     onConnectReader = onConnectReader,
                     onRunSimScenario = onRunSimScenario,
+                    onLinkSearchTypeChanged = onLinkSearchTypeChanged,
                     onStudentNumberChanged = onStudentNumberChanged,
                     onSearchStudentForLink = {
                         focus.clearFocus()
@@ -570,6 +587,7 @@ private fun HomeGateContent(
     onModeSelected: (GateMode) -> Unit,
     onConnectReader: () -> Unit,
     onRunSimScenario: (SimScenario) -> Unit,
+    onLinkSearchTypeChanged: (Boolean) -> Unit,
     onStudentNumberChanged: (String) -> Unit,
     onSearchStudentForLink: (String) -> Unit,
     onSelectVehicle: (EligibleVehicle) -> Unit,
@@ -720,6 +738,7 @@ private fun HomeGateContent(
     if (model.mode == GateMode.LINK && model.uiState !in setOf(GateUiState.AUTHORIZED, GateUiState.DENIED)) {
         LinkRfidCard(
             model = model,
+            onLinkSearchTypeChanged = onLinkSearchTypeChanged,
             onStudentNumberChanged = onStudentNumberChanged,
             onSearchStudentForLink = onSearchStudentForLink,
             onConnectReader = onConnectReader,
@@ -934,6 +953,7 @@ private fun ReadyToScanCard(
 @Composable
 private fun LinkRfidCard(
     model: GatekeeperScreenModel,
+    onLinkSearchTypeChanged: (Boolean) -> Unit,
     onStudentNumberChanged: (String) -> Unit,
     onSearchStudentForLink: (String) -> Unit,
     onConnectReader: () -> Unit,
@@ -945,6 +965,7 @@ private fun LinkRfidCard(
         model.canLink -> 1
         else -> 0
     }
+    val isFacultyTab = model.linkSearchFaculty
     BrandCard(spacing = GaadiAddaSpacing.Md) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -963,8 +984,42 @@ private fun LinkRfidCard(
             )
         }
 
+        // Student / Faculty lookup toggle (strict 4-colour palette)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
+        ) {
+            listOf(false to "Student", true to "Faculty").forEach { (facTab, label) ->
+                val selected = isFacultyTab == facTab
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(enabled = !model.busy) { onLinkSearchTypeChanged(facTab) }
+                        .semantics {
+                            role = Role.RadioButton
+                            this.selected = selected
+                        },
+                    color = if (selected) GaadiAddaColors.Orange else GaadiAddaColors.LightGrey,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(if (selected) 2.dp else 1.dp, GaadiAddaColors.Navy),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = GaadiAddaColors.Navy,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
         StepProgressRow(
-            steps = listOf("Find ID", "Tap Card", "Bind"),
+            steps = listOf(if (isFacultyTab) "Find Mobile" else "Find ID", "Tap Card", "Bind"),
             activeIndex = activeStep,
         )
 
@@ -972,11 +1027,19 @@ private fun LinkRfidCard(
             value = model.studentNumberInput,
             onValueChange = onStudentNumberChanged,
             enabled = !model.busy,
-            label = { Text("Exact Student ID") },
+            label = {
+                Text(if (isFacultyTab) "Faculty Mobile Number" else "Student ID or Mobile Number")
+            },
+            placeholder = {
+                Text(if (isFacultyTab) "e.g. 9876543210" else "e.g. STU-101 or 9876543210")
+            },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             colors = brandTextFieldColors(),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (isFacultyTab) KeyboardType.Phone else KeyboardType.Text,
+                imeAction = ImeAction.Search,
+            ),
             keyboardActions = KeyboardActions(
                 onSearch = {
                     if (!model.busy && model.studentNumberInput.isNotBlank()) {
@@ -988,7 +1051,11 @@ private fun LinkRfidCard(
         )
 
         PrimaryActionButton(
-            text = if (model.busy && model.linkStudent == null) "Searching…" else "Find Student",
+            text = when {
+                model.busy && model.linkStudent == null -> "Searching…"
+                isFacultyTab -> "Find Faculty"
+                else -> "Find Student"
+            },
             loading = model.busy && model.linkStudent == null,
             enabled = model.studentNumberInput.isNotBlank(),
             onClick = { onSearchStudentForLink(model.studentNumberInput.trim()) },
@@ -1009,16 +1076,30 @@ private fun LinkRfidCard(
                     color = GaadiAddaColors.Navy,
                     modifier = Modifier.weight(1f),
                 )
-                StatusPill(
-                    label = if (st.cardLinked) "LINKED" else "UNLINKED",
-                    tone = if (st.cardLinked) PillTone.NAVY_SOLID else PillTone.ORANGE_ACCENT,
-                    iconRes = if (st.cardLinked) R.drawable.ic_status_check else R.drawable.ic_card_rfid,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill(
+                        label = if (st.isFaculty) "FACULTY" else "STUDENT",
+                        tone = if (st.isFaculty) PillTone.ORANGE_ACCENT else PillTone.OUTLINED_LIGHT,
+                    )
+                    StatusPill(
+                        label = if (st.cardLinked) "LINKED" else "UNLINKED",
+                        tone = if (st.cardLinked) PillTone.NAVY_SOLID else PillTone.OUTLINED_LIGHT,
+                        iconRes = if (st.cardLinked) R.drawable.ic_status_check else R.drawable.ic_card_rfid,
+                    )
+                }
             }
 
-            DetailRow("Student ID", st.studentNumber)
-            DetailRow("Department / Branch", "${st.department} • ${st.branch}")
-            DetailRow("Year / Semester", "Year ${st.academicYear} • Sem ${st.semester}")
+            if (st.isFaculty) {
+                DetailRow("Mobile Number", st.mobileNumber ?: st.studentNumber)
+                DetailRow("Department", st.department)
+            } else {
+                DetailRow("Student ID", st.studentNumber)
+                if (!st.mobileNumber.isNullOrBlank()) {
+                    DetailRow("Mobile Number", st.mobileNumber)
+                }
+                DetailRow("Department / Branch", "${st.department} • ${st.branch}")
+                DetailRow("Year / Semester", "Year ${st.academicYear} • Sem ${st.semester}")
+            }
             DetailRow("Account Status", st.status)
 
             if (!model.canLink) {
@@ -1027,12 +1108,13 @@ private fun LinkRfidCard(
                     body = if (st.cardLinked) {
                         "Admin approval is required to replace an already linked RFID card."
                     } else {
-                        "This student account cannot be linked right now."
+                        "This account cannot be linked right now."
                     },
                     iconRes = R.drawable.ic_status_close,
                     highlighted = true,
                 )
             } else if (model.linkCardUidPending) {
+                val bindTarget = if (st.isFaculty) (st.mobileNumber ?: st.studentNumber) else st.studentNumber
                 BrandCard(
                     highlighted = true,
                     secondarySurface = true,
@@ -1072,14 +1154,14 @@ private fun LinkRfidCard(
                         )
                     }
                     Text(
-                        text = "Verify the physical college ID matches ${st.fullName} (${st.studentNumber}) before binding.",
+                        text = "Verify the physical college ID matches ${st.fullName} ($bindTarget) before binding.",
                         style = MaterialTheme.typography.bodySmall,
                         color = GaadiAddaColors.Navy,
                     )
                 }
 
                 AccentActionButton(
-                    text = if (model.busy) "Binding Card…" else "Bind Card to ${st.studentNumber}",
+                    text = if (model.busy) "Binding Card…" else "Bind Card to $bindTarget",
                     loading = model.busy,
                     iconRes = R.drawable.ic_mode_link,
                     onClick = onConfirmCardLink,
