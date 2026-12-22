@@ -83,6 +83,7 @@ describe("GaadiAdda College Edition M1/M2 contract tests", () => {
       body: {
         name: "Synthetic Owner",
         studentNumber: `SYN-O-${runTag}`,
+        mobileNumber: "9876543210",
         department: "CS",
         branch: "CSE",
         academicYear: 3,
@@ -105,6 +106,7 @@ describe("GaadiAdda College Edition M1/M2 contract tests", () => {
       body: {
         name: "Duplicate Attempt",
         studentNumber: `SYN-D-${runTag}`,
+        mobileNumber: "9876543211",
         department: "CS",
         branch: "CSE",
         academicYear: 2,
@@ -125,6 +127,7 @@ describe("GaadiAdda College Edition M1/M2 contract tests", () => {
       body: {
         name: "Synthetic Recipient",
         studentNumber: recipStudentNumber,
+        mobileNumber: "9876543212",
         department: "CS",
         branch: "IT",
         academicYear: 2,
@@ -631,9 +634,10 @@ describe("GaadiAdda College Edition M1/M2 contract tests", () => {
     assert.equal(sync2.json.data.results[0].idempotentReplay, true);
   });
 
-  it("T20: registers faculty with name, department, and vehicle without branch/year/semester", async () => {
+  it("T20: registers faculty with name, mobileNumber, department, and vehicle without facultyId/branch/year/semester", async () => {
     const facPlate = `MH15F${runTag.slice(0, 5)}`;
-    const facId = `FAC-${runTag}`;
+    const digits = String(parseInt(runTag.slice(0, 8), 16) % 9000000000 + 1000000000);
+    const facMobile = digits.slice(0, 10);
     const facLogin = `faculty.${runTag.toLowerCase()}`;
 
     const badType = await api("/api/v1/auth/register", {
@@ -641,7 +645,7 @@ describe("GaadiAdda College Edition M1/M2 contract tests", () => {
       body: {
         memberType: "VISITOR",
         name: "Invalid Type",
-        facultyId: `BAD-${runTag}`,
+        mobileNumber: "9123456780",
         department: "Physics",
         login: `bad.${runTag.toLowerCase()}`,
         password: "FacultyPassword!2026",
@@ -651,12 +655,29 @@ describe("GaadiAdda College Edition M1/M2 contract tests", () => {
     assert.equal(badType.status, 400);
     assert.equal(badType.json.error.code, "VALIDATION_ERROR");
 
+    const missingMobileStudent = await api("/api/v1/auth/register", {
+      method: "POST",
+      body: {
+        memberType: "STUDENT",
+        name: "No Mobile Student",
+        studentNumber: `NOM-${runTag}`,
+        department: "CS",
+        branch: "CSE",
+        academicYear: 1,
+        semester: 1,
+        login: `nomob.${runTag.toLowerCase()}`,
+        password: "StudentPassword!2026",
+        vehicles: [],
+      },
+    });
+    assert.equal(missingMobileStudent.status, 400);
+
     const missingDept = await api("/api/v1/auth/register", {
       method: "POST",
       body: {
         memberType: "FACULTY",
         name: "Prof No Dept",
-        facultyId: `NOD-${runTag}`,
+        mobileNumber: "9123456781",
         login: `nodept.${runTag.toLowerCase()}`,
         password: "FacultyPassword!2026",
         vehicles: [{ plate: facPlate, type: "CAR" }],
@@ -669,7 +690,7 @@ describe("GaadiAdda College Edition M1/M2 contract tests", () => {
       body: {
         memberType: "FACULTY",
         name: "Prof. Synthetic Faculty",
-        facultyId: facId,
+        mobileNumber: facMobile,
         department: "Computer Science",
         login: facLogin,
         password: "FacultyPassword!2026",
@@ -679,7 +700,8 @@ describe("GaadiAdda College Edition M1/M2 contract tests", () => {
     assert.equal(reg.status, 201);
     assert.equal(reg.json.data.memberType, "FACULTY");
     assert.equal(reg.json.data.branch, "FACULTY");
-    assert.equal(reg.json.data.studentNumber, facId);
+    assert.equal(reg.json.data.studentNumber, facMobile);
+    assert.equal(reg.json.data.mobileNumber, facMobile);
     assert.equal(reg.json.data.status, "PENDING_VERIFICATION");
     assert.equal(reg.json.data.vehicles.length, 1);
 
@@ -692,6 +714,7 @@ describe("GaadiAdda College Edition M1/M2 contract tests", () => {
     assert.equal(meRes.status, 200);
     assert.equal(meRes.json.data.memberType, "FACULTY");
     assert.equal(meRes.json.data.department, "Computer Science");
-    assert.equal(meRes.json.data.studentNumber, facId);
+    assert.equal(meRes.json.data.studentNumber, facMobile);
+    assert.equal(meRes.json.data.mobileNumber, facMobile);
   });
 });

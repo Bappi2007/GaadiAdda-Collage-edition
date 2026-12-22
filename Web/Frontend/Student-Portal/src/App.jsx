@@ -8,7 +8,7 @@ function RegistrationStepper({ initialMode = "STUDENT", onDone, onCancel }) {
   const [form, setForm] = useState({
     name: "",
     studentNumber: "",
-    facultyId: "",
+    mobileNumber: "",
     department: "",
     branch: "",
     academicYear: "1",
@@ -29,15 +29,23 @@ function RegistrationStepper({ initialMode = "STUDENT", onDone, onCancel }) {
     setStep(1);
   };
 
+  const isValidMobile = (val) => {
+    const cleaned = String(val || "").trim().replace(/[\s\-()]/g, "").replace(/^\+/, "");
+    return /^[0-9]{10,15}$/.test(cleaned);
+  };
+
   const goToStep2 = () => {
     setError("");
     if (form.name.trim().length < 2) {
       setError("Please enter your full name (at least 2 characters).");
       return;
     }
-    const idVal = isFaculty ? form.facultyId.trim() : form.studentNumber.trim();
-    if (idVal.length < 3) {
-      setError(isFaculty ? "Please enter a valid Faculty / Employee ID (min 3 characters)." : "Please enter a valid Student ID (min 3 characters).");
+    if (!isFaculty && form.studentNumber.trim().length < 3) {
+      setError("Please enter a valid Student ID (min 3 characters).");
+      return;
+    }
+    if (!isValidMobile(form.mobileNumber)) {
+      setError("Please enter a valid Mobile Number (10–15 digits).");
       return;
     }
     if (form.department.trim().length < 2) {
@@ -79,7 +87,7 @@ function RegistrationStepper({ initialMode = "STUDENT", onDone, onCancel }) {
         ? {
             memberType: "FACULTY",
             name: form.name.trim(),
-            facultyId: form.facultyId.trim(),
+            mobileNumber: form.mobileNumber.trim(),
             department: form.department.trim(),
             login: form.login.trim(),
             password: form.password,
@@ -89,6 +97,7 @@ function RegistrationStepper({ initialMode = "STUDENT", onDone, onCancel }) {
             memberType: "STUDENT",
             name: form.name.trim(),
             studentNumber: form.studentNumber.trim(),
+            mobileNumber: form.mobileNumber.trim(),
             department: form.department.trim(),
             branch: form.branch.trim(),
             academicYear: Number(form.academicYear),
@@ -148,23 +157,25 @@ function RegistrationStepper({ initialMode = "STUDENT", onDone, onCancel }) {
         <>
           <label htmlFor="reg-name">Full Name</label>
           <input id="reg-name" required value={form.name} onChange={(e) => update("name", e.target.value)} />
-          {isFaculty ? (
-            <>
-              <label htmlFor="reg-fac-id">Faculty / Employee ID</label>
-              <input
-                id="reg-fac-id"
-                required
-                placeholder="e.g. FAC-101"
-                value={form.facultyId}
-                onChange={(e) => update("facultyId", e.target.value)}
-              />
-              <p className="field-hint">Used by the gatekeeper to verify and link your RFID card at the gate.</p>
-            </>
-          ) : (
+          {!isFaculty && (
             <>
               <label htmlFor="reg-num">Student ID</label>
               <input id="reg-num" required value={form.studentNumber} onChange={(e) => update("studentNumber", e.target.value)} />
             </>
+          )}
+          <label htmlFor="reg-mobile">Mobile Number</label>
+          <input
+            id="reg-mobile"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            required
+            placeholder="e.g. 9876543210"
+            value={form.mobileNumber}
+            onChange={(e) => update("mobileNumber", e.target.value)}
+          />
+          {isFaculty && (
+            <p className="field-hint">Used by the gatekeeper to look up and link your RFID card at the gate.</p>
           )}
           <label htmlFor="reg-dept">Department</label>
           <input id="reg-dept" required placeholder={isFaculty ? "e.g. Computer Science" : ""} value={form.department} onChange={(e) => update("department", e.target.value)} />
@@ -511,7 +522,10 @@ export function App() {
               <StatusBadge status={profile?.status} />
               <p style={{ marginTop: 12 }}>
                 Account Type: <strong>{isFacultyProfile ? "Faculty" : "Student"}</strong><br />
-                {isFacultyProfile ? "Faculty ID" : "Student ID"}: <strong>{profile?.studentNumber}</strong><br />
+                {isFacultyProfile ? "Mobile Number" : "Student ID"}: <strong>{isFacultyProfile ? (profile?.mobileNumber || profile?.studentNumber) : profile?.studentNumber}</strong><br />
+                {!isFacultyProfile && profile?.mobileNumber && (
+                  <>Mobile Number: <strong>{profile.mobileNumber}</strong><br /></>
+                )}
                 RFID Card: <strong>{profile?.cardLinked ? "Linked" : "Not linked yet"}</strong>
               </p>
             </div>
@@ -694,11 +708,15 @@ export function App() {
             <p>
               <strong>Account Type:</strong> {isFacultyProfile ? "Faculty" : "Student"}<br />
               <strong>Name:</strong> {profile?.fullName}<br />
-              <strong>{isFacultyProfile ? "Faculty / Employee ID" : "Student ID"}:</strong> {profile?.studentNumber}<br />
               {isFacultyProfile ? (
-                <><strong>Department:</strong> {profile?.department}<br /></>
+                <>
+                  <strong>Mobile Number:</strong> {profile?.mobileNumber || profile?.studentNumber}<br />
+                  <strong>Department:</strong> {profile?.department}<br />
+                </>
               ) : (
                 <>
+                  <strong>Student ID:</strong> {profile?.studentNumber}<br />
+                  <strong>Mobile Number:</strong> {profile?.mobileNumber || "—"}<br />
                   <strong>Department / Branch:</strong> {profile?.department} / {profile?.branch}<br />
                   <strong>Year / Semester:</strong> Year {profile?.academicYear}, Sem {profile?.semester}<br />
                 </>

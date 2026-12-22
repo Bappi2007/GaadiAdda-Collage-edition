@@ -18,7 +18,7 @@ router.use(requireAuth);
 
 async function getStudentForAccount(db, accountId, campusId) {
   const res = await db.query(
-    `SELECT id, campus_id, account_id, student_number, full_name, department, branch,
+    `SELECT id, campus_id, account_id, student_number, mobile_number, full_name, department, branch,
             academic_year, semester, status
      FROM students
      WHERE account_id = $1 AND campus_id = $2`,
@@ -43,6 +43,7 @@ router.get(
     return sendData(res, {
       id: s.id,
       studentNumber: s.student_number,
+      mobileNumber: s.mobile_number ?? null,
       fullName: s.full_name,
       department: s.department,
       branch: s.branch,
@@ -69,7 +70,7 @@ router.patch(
     const updated = await pool.query(
       `UPDATE students SET full_name = $1, updated_at = now()
        WHERE id = $2
-       RETURNING id, student_number, full_name, department, branch, academic_year, semester, status`,
+       RETURNING id, student_number, mobile_number, full_name, department, branch, academic_year, semester, status`,
       [fullName.trim(), s.id]
     );
     await writeAudit(pool, {
@@ -85,6 +86,7 @@ router.patch(
     return sendData(res, {
       id: row.id,
       studentNumber: row.student_number,
+      mobileNumber: row.mobile_number ?? null,
       fullName: row.full_name,
       department: row.department,
       branch: row.branch,

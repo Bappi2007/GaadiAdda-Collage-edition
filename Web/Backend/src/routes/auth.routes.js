@@ -14,6 +14,7 @@ import {
 import { AppError, asyncHandler, sendData } from "../utils/errors.js";
 import {
   isValidNonEmptyString,
+  normalizeMobileNumber,
   normalizePlate,
   normalizeStudentNumber,
 } from "../utils/normalize.js";
@@ -64,7 +65,7 @@ router.post(
       memberType = "STUDENT",
       name,
       studentNumber,
-      facultyId,
+      mobileNumber,
       department,
       branch,
       academicYear,
@@ -90,14 +91,14 @@ router.post(
       throw new AppError(400, "VALIDATION_ERROR", "Missing or invalid registration fields.");
     }
 
-    const rawId = isFaculty ? (facultyId ?? studentNumber) : studentNumber;
-    const normStudentNumber = normalizeStudentNumber(rawId);
+    const normMobile = normalizeMobileNumber(mobileNumber);
+    if (!normMobile) {
+      throw new AppError(400, "VALIDATION_ERROR", "Valid mobileNumber (10-15 digits) is required.");
+    }
+
+    const normStudentNumber = isFaculty ? normMobile : normalizeStudentNumber(studentNumber);
     if (!normStudentNumber) {
-      throw new AppError(
-        400,
-        "VALIDATION_ERROR",
-        isFaculty ? "Invalid facultyId format." : "Invalid studentNumber format."
-      );
+      throw new AppError(400, "VALIDATION_ERROR", "Invalid studentNumber format.");
     }
 
     let finalBranch;
@@ -152,13 +153,14 @@ router.post(
 
       const studentRes = await client.query(
         `INSERT INTO students
-           (campus_id, account_id, student_number, full_name, department, branch, academic_year, semester, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'PENDING_VERIFICATION')
-         RETURNING id, student_number, full_name, department, branch, academic_year, semester, status`,
+           (campus_id, account_id, student_number, mobile_number, full_name, department, branch, academic_year, semester, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'PENDING_VERIFICATION')
+         RETURNING id, student_number, mobile_number, full_name, department, branch, academic_year, semester, status`,
         [
           env.defaultCampusId,
           account.id,
           normStudentNumber,
+          normMobile,
           name.trim(),
           department.trim(),
           finalBranch,
@@ -196,6 +198,7 @@ router.post(
           accountId: account.id,
           studentId: student.id,
           studentNumber: student.student_number,
+          mobileNumber: student.mobile_number,
           memberType: normMemberType,
           branch: student.branch,
           status: student.status,
@@ -218,7 +221,13 @@ router.post(
         if (detail.includes("plate")) {
           throw new AppError(409, "DUPLICATE_PLATE", "A vehicle with this plate is already registered.");
         }
-        throw new AppError(409, "VALIDATION_ERROR", "Account login or studentNumber already exists.");
+        throw new AppError(
+          409,
+          "VALIDATION_ERROR",
+          isFaculty
+            ? "Account login or mobile number is already registered."
+            : "Account login or studentNumber already exists."
+        );
       }
       throw err;
     } finally {
@@ -404,7 +413,7 @@ export const meHandler = asyncHandler(async (req, res) => {
   let student = null;
   if (acc.role === "STUDENT") {
     const sRes = await pool.query(
-      `SELECT id, student_number, full_name, department, branch, academic_year, semester, status
+      `SELECT id, student_number, mobile_number, full_name, department, branch, academic_year, semester, status
        FROM students WHERE account_id = $1`,
       [acc.id]
     );
@@ -421,6 +430,7 @@ export const meHandler = asyncHandler(async (req, res) => {
       ? {
           id: student.id,
           studentNumber: student.student_number,
+          mobileNumber: student.mobile_number ?? null,
           fullName: student.full_name,
           department: student.department,
           branch: student.branch,

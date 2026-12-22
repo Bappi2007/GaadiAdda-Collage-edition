@@ -17,7 +17,7 @@ router.get(
     const limit = parseLimit(req.query.limit, 50);
     const pool = getPool();
     const result = await pool.query(
-      `SELECT s.id, s.student_number, s.full_name, s.department, s.branch,
+      `SELECT s.id, s.student_number, s.mobile_number, s.full_name, s.department, s.branch,
               s.academic_year, s.semester, s.status, s.created_at,
               EXISTS (SELECT 1 FROM rfid_cards c WHERE c.student_id = s.id AND c.status = 'ACTIVE') AS card_linked
        FROM students s
@@ -30,6 +30,7 @@ router.get(
       items: result.rows.map((s) => ({
         id: s.id,
         studentNumber: s.student_number,
+        mobileNumber: s.mobile_number ?? null,
         fullName: s.full_name,
         department: s.department,
         branch: s.branch,

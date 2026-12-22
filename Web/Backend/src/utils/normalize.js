@@ -21,6 +21,14 @@ export function normalizeStudentNumber(raw) {
   return cleaned;
 }
 
+export function normalizeMobileNumber(raw) {
+  if (typeof raw !== "string") return null;
+  let cleaned = raw.trim().replace(/[\s\-()]/g, "");
+  if (cleaned.startsWith("+")) cleaned = cleaned.slice(1);
+  if (!/^[0-9]{10,15}$/.test(cleaned)) return null;
+  return cleaned;
+}
+
 export function parseLimit(raw, fallback = 25) {
   const num = Number.parseInt(String(raw ?? fallback), 10);
   if (Number.isNaN(num) || num < 1) return fallback;
