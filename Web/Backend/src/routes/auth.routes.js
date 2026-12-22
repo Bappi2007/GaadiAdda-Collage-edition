@@ -61,8 +61,10 @@ router.post(
   "/register",
   asyncHandler(async (req, res) => {
     const {
+      memberType = "STUDENT",
       name,
       studentNumber,
+      facultyId,
       department,
       branch,
       academicYear,
@@ -72,25 +74,46 @@ router.post(
       vehicles = [],
     } = req.body ?? {};
 
+    const normMemberType = String(memberType ?? "STUDENT").trim().toUpperCase();
+    if (normMemberType !== "STUDENT" && normMemberType !== "FACULTY") {
+      throw new AppError(400, "VALIDATION_ERROR", "memberType must be STUDENT or FACULTY.");
+    }
+    const isFaculty = normMemberType === "FACULTY";
+
     if (
       !isValidNonEmptyString(name, 2, 120) ||
       !isValidNonEmptyString(department, 2, 100) ||
-      !isValidNonEmptyString(branch, 2, 100) ||
       !isValidNonEmptyString(login, 3, 80) ||
-      !isValidNonEmptyString(password, 8, 128)
+      !isValidNonEmptyString(password, 8, 128) ||
+      (!isFaculty && !isValidNonEmptyString(branch, 2, 100))
     ) {
       throw new AppError(400, "VALIDATION_ERROR", "Missing or invalid registration fields.");
     }
 
-    const normStudentNumber = normalizeStudentNumber(studentNumber);
+    const rawId = isFaculty ? (facultyId ?? studentNumber) : studentNumber;
+    const normStudentNumber = normalizeStudentNumber(rawId);
     if (!normStudentNumber) {
-      throw new AppError(400, "VALIDATION_ERROR", "Invalid studentNumber format.");
+      throw new AppError(
+        400,
+        "VALIDATION_ERROR",
+        isFaculty ? "Invalid facultyId format." : "Invalid studentNumber format."
+      );
     }
 
-    const yearNum = Number.parseInt(String(academicYear), 10);
-    const semNum = Number.parseInt(String(semester), 10);
-    if (Number.isNaN(yearNum) || yearNum < 1 || yearNum > 8 || Number.isNaN(semNum) || semNum < 1 || semNum > 16) {
-      throw new AppError(400, "VALIDATION_ERROR", "Invalid academicYear or semester.");
+    let finalBranch;
+    let yearNum;
+    let semNum;
+    if (isFaculty) {
+      finalBranch = "FACULTY";
+      yearNum = 1;
+      semNum = 1;
+    } else {
+      finalBranch = branch.trim();
+      yearNum = Number.parseInt(String(academicYear), 10);
+      semNum = Number.parseInt(String(semester), 10);
+      if (Number.isNaN(yearNum) || yearNum < 1 || yearNum > 8 || Number.isNaN(semNum) || semNum < 1 || semNum > 16) {
+        throw new AppError(400, "VALIDATION_ERROR", "Invalid academicYear or semester.");
+      }
     }
 
     if (!Array.isArray(vehicles) || vehicles.length > 10) {
@@ -138,7 +161,7 @@ router.post(
           normStudentNumber,
           name.trim(),
           department.trim(),
-          branch.trim(),
+          finalBranch,
           yearNum,
           semNum,
         ]
@@ -159,11 +182,11 @@ router.post(
       await writeAudit(client, {
         campusId: env.defaultCampusId,
         actorAccountId: account.id,
-        action: "STUDENT_REGISTERED",
+        action: isFaculty ? "FACULTY_REGISTERED" : "STUDENT_REGISTERED",
         entityType: "student",
         entityId: student.id,
         requestId: req.requestId,
-        safeMetadata: { vehicleCount: createdVehicles.length },
+        safeMetadata: { vehicleCount: createdVehicles.length, memberType: normMemberType },
       });
 
       await client.query("COMMIT");
@@ -173,6 +196,8 @@ router.post(
           accountId: account.id,
           studentId: student.id,
           studentNumber: student.student_number,
+          memberType: normMemberType,
+          branch: student.branch,
           status: student.status,
           vehicles: createdVehicles.map((v) => ({
             id: v.id,
@@ -399,6 +424,7 @@ export const meHandler = asyncHandler(async (req, res) => {
           fullName: student.full_name,
           department: student.department,
           branch: student.branch,
+          memberType: student.branch === "FACULTY" ? "FACULTY" : "STUDENT",
           academicYear: student.academic_year,
           semester: student.semester,
           status: student.status,

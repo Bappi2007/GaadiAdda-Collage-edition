@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { StatusBadge } from "./components/StatusBadge.jsx";
 import { apiFetch, formatIst } from "./services/api.js";
 
-function RegistrationStepper({ onDone, onCancel }) {
+function RegistrationStepper({ initialMode = "STUDENT", onDone, onCancel }) {
+  const [memberType, setMemberType] = useState(initialMode); // STUDENT | FACULTY
   const [step, setStep] = useState(1);
   const [form, setForm] = useState({
     name: "",
     studentNumber: "",
+    facultyId: "",
     department: "",
     branch: "",
     academicYear: "1",
@@ -18,7 +20,49 @@ function RegistrationStepper({ onDone, onCancel }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const isFaculty = memberType === "FACULTY";
   const update = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+
+  const switchMode = (nextMode) => {
+    setMemberType(nextMode);
+    setError("");
+    setStep(1);
+  };
+
+  const goToStep2 = () => {
+    setError("");
+    if (form.name.trim().length < 2) {
+      setError("Please enter your full name (at least 2 characters).");
+      return;
+    }
+    const idVal = isFaculty ? form.facultyId.trim() : form.studentNumber.trim();
+    if (idVal.length < 3) {
+      setError(isFaculty ? "Please enter a valid Faculty / Employee ID (min 3 characters)." : "Please enter a valid Student ID (min 3 characters).");
+      return;
+    }
+    if (form.department.trim().length < 2) {
+      setError("Please enter your department.");
+      return;
+    }
+    if (!isFaculty && form.branch.trim().length < 2) {
+      setError("Please enter your branch or course.");
+      return;
+    }
+    setStep(2);
+  };
+
+  const goToStep3 = () => {
+    setError("");
+    if (form.login.trim().length < 3) {
+      setError("Login username must be at least 3 characters.");
+      return;
+    }
+    if (form.password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+    setStep(3);
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -26,21 +70,38 @@ function RegistrationStepper({ onDone, onCancel }) {
     setBusy(true);
     try {
       const vehicles = form.vehicles.filter((v) => v.plate.trim().length > 0);
+      if (isFaculty && vehicles.length === 0) {
+        setError("Please enter at least one vehicle license plate.");
+        setBusy(false);
+        return;
+      }
+      const payload = isFaculty
+        ? {
+            memberType: "FACULTY",
+            name: form.name.trim(),
+            facultyId: form.facultyId.trim(),
+            department: form.department.trim(),
+            login: form.login.trim(),
+            password: form.password,
+            vehicles,
+          }
+        : {
+            memberType: "STUDENT",
+            name: form.name.trim(),
+            studentNumber: form.studentNumber.trim(),
+            department: form.department.trim(),
+            branch: form.branch.trim(),
+            academicYear: Number(form.academicYear),
+            semester: Number(form.semester),
+            login: form.login.trim(),
+            password: form.password,
+            vehicles,
+          };
       await apiFetch("/api/v1/auth/register", {
         method: "POST",
-        body: {
-          name: form.name,
-          studentNumber: form.studentNumber,
-          department: form.department,
-          branch: form.branch,
-          academicYear: Number(form.academicYear),
-          semester: Number(form.semester),
-          login: form.login,
-          password: form.password,
-          vehicles,
-        },
+        body: payload,
       });
-      onDone();
+      onDone(memberType);
     } catch (err) {
       setError(`${err.code}: ${err.message}`);
     } finally {
@@ -50,10 +111,34 @@ function RegistrationStepper({ onDone, onCancel }) {
 
   return (
     <form className="card" onSubmit={submit}>
-      <h2>Student Registration</h2>
-      <p>One-time registration. Account awaits in-person gatekeeper RFID verification.</p>
+      <h2>{isFaculty ? "Faculty Registration" : "Student Registration"}</h2>
+      <p>
+        {isFaculty
+          ? "Register your name, department, and vehicle details. Awaits in-person gatekeeper RFID verification."
+          : "One-time registration. Account awaits in-person gatekeeper RFID verification."}
+      </p>
+
+      <div className="role-toggle" role="group" aria-label="Registration Type">
+        <button
+          type="button"
+          className={`role-option ${!isFaculty ? "active" : ""}`}
+          aria-pressed={!isFaculty}
+          onClick={() => switchMode("STUDENT")}
+        >
+          Student
+        </button>
+        <button
+          type="button"
+          className={`role-option ${isFaculty ? "active" : ""}`}
+          aria-pressed={isFaculty}
+          onClick={() => switchMode("FACULTY")}
+        >
+          Faculty
+        </button>
+      </div>
+
       <div className="stepper" role="list">
-        <div className={`step-pill ${step === 1 ? "current" : ""}`}>1. Identity</div>
+        <div className={`step-pill ${step === 1 ? "current" : ""}`}>1. {isFaculty ? "Details" : "Identity"}</div>
         <div className={`step-pill ${step === 2 ? "current" : ""}`}>2. Account</div>
         <div className={`step-pill ${step === 3 ? "current" : ""}`}>3. Vehicles</div>
       </div>
@@ -63,25 +148,45 @@ function RegistrationStepper({ onDone, onCancel }) {
         <>
           <label htmlFor="reg-name">Full Name</label>
           <input id="reg-name" required value={form.name} onChange={(e) => update("name", e.target.value)} />
-          <label htmlFor="reg-num">Student ID</label>
-          <input id="reg-num" required value={form.studentNumber} onChange={(e) => update("studentNumber", e.target.value)} />
+          {isFaculty ? (
+            <>
+              <label htmlFor="reg-fac-id">Faculty / Employee ID</label>
+              <input
+                id="reg-fac-id"
+                required
+                placeholder="e.g. FAC-101"
+                value={form.facultyId}
+                onChange={(e) => update("facultyId", e.target.value)}
+              />
+              <p className="field-hint">Used by the gatekeeper to verify and link your RFID card at the gate.</p>
+            </>
+          ) : (
+            <>
+              <label htmlFor="reg-num">Student ID</label>
+              <input id="reg-num" required value={form.studentNumber} onChange={(e) => update("studentNumber", e.target.value)} />
+            </>
+          )}
           <label htmlFor="reg-dept">Department</label>
-          <input id="reg-dept" required value={form.department} onChange={(e) => update("department", e.target.value)} />
-          <label htmlFor="reg-branch">Branch / Course</label>
-          <input id="reg-branch" required value={form.branch} onChange={(e) => update("branch", e.target.value)} />
-          <div className="row">
-            <div style={{ flex: 1 }}>
-              <label htmlFor="reg-year">Academic Year</label>
-              <input id="reg-year" type="number" min="1" max="8" required value={form.academicYear} onChange={(e) => update("academicYear", e.target.value)} />
-            </div>
-            <div style={{ flex: 1 }}>
-              <label htmlFor="reg-sem">Semester</label>
-              <input id="reg-sem" type="number" min="1" max="16" required value={form.semester} onChange={(e) => update("semester", e.target.value)} />
-            </div>
-          </div>
+          <input id="reg-dept" required placeholder={isFaculty ? "e.g. Computer Science" : ""} value={form.department} onChange={(e) => update("department", e.target.value)} />
+          {!isFaculty && (
+            <>
+              <label htmlFor="reg-branch">Branch / Course</label>
+              <input id="reg-branch" required value={form.branch} onChange={(e) => update("branch", e.target.value)} />
+              <div className="row">
+                <div style={{ flex: 1 }}>
+                  <label htmlFor="reg-year">Academic Year</label>
+                  <input id="reg-year" type="number" min="1" max="8" required value={form.academicYear} onChange={(e) => update("academicYear", e.target.value)} />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label htmlFor="reg-sem">Semester</label>
+                  <input id="reg-sem" type="number" min="1" max="16" required value={form.semester} onChange={(e) => update("semester", e.target.value)} />
+                </div>
+              </div>
+            </>
+          )}
           <div className="row">
             <button type="button" className="btn btn-secondary" onClick={onCancel}>Back to Login</button>
-            <button type="button" className="btn btn-primary" onClick={() => setStep(2)}>Next: Account</button>
+            <button type="button" className="btn btn-primary" onClick={goToStep2}>Next: Account</button>
           </div>
         </>
       )}
@@ -94,7 +199,7 @@ function RegistrationStepper({ onDone, onCancel }) {
           <input id="reg-pass" type="password" minLength={8} required value={form.password} onChange={(e) => update("password", e.target.value)} />
           <div className="row">
             <button type="button" className="btn btn-secondary" onClick={() => setStep(1)}>Back</button>
-            <button type="button" className="btn btn-primary" onClick={() => setStep(3)}>Next: Vehicles</button>
+            <button type="button" className="btn btn-primary" onClick={goToStep3}>Next: Vehicles</button>
           </div>
         </>
       )}
@@ -107,6 +212,8 @@ function RegistrationStepper({ onDone, onCancel }) {
                 <label htmlFor={`veh-plate-${idx}`}>Vehicle Plate #{idx + 1}</label>
                 <input
                   id={`veh-plate-${idx}`}
+                  required={isFaculty && idx === 0}
+                  placeholder="e.g. MH12AB1234"
                   value={v.plate}
                   onChange={(e) => {
                     const next = [...form.vehicles];
@@ -130,6 +237,16 @@ function RegistrationStepper({ onDone, onCancel }) {
                   <option value="CAR">Car</option>
                 </select>
               </div>
+              {form.vehicles.length > 1 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ marginBottom: 16 }}
+                  onClick={() => update("vehicles", form.vehicles.filter((_, i) => i !== idx))}
+                >
+                  Remove
+                </button>
+              )}
             </div>
           ))}
           <button
@@ -143,7 +260,7 @@ function RegistrationStepper({ onDone, onCancel }) {
           <div className="row">
             <button type="button" className="btn btn-secondary" onClick={() => setStep(2)}>Back</button>
             <button type="submit" className="btn btn-accent" disabled={busy}>
-              {busy ? "Submitting..." : "Complete Registration"}
+              {busy ? "Submitting..." : isFaculty ? "Complete Faculty Registration" : "Complete Registration"}
             </button>
           </div>
         </>
@@ -156,7 +273,7 @@ export function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [csrfToken, setCsrfToken] = useState("");
-  const [view, setView] = useState("login"); // login | register
+  const [view, setView] = useState("login"); // login | register | register-faculty
   const [tab, setTab] = useState("overview");
   const [loginForm, setLoginForm] = useState({ login: "", password: "" });
   const [notice, setNotice] = useState("");
@@ -313,26 +430,36 @@ export function App() {
         <div className="auth-wrap">
           {notice && <div className="banner banner-success" role="status">{notice}</div>}
           {error && <div className="banner banner-error" role="alert">{error}</div>}
-          {view === "register" ? (
+          {view === "register" || view === "register-faculty" ? (
             <RegistrationStepper
+              initialMode={view === "register-faculty" ? "FACULTY" : "STUDENT"}
               onCancel={() => setView("login")}
-              onDone={() => {
+              onDone={(registeredType) => {
                 setView("login");
-                setNotice("Registration submitted. Please sign in and visit a campus gate for RFID verification.");
+                setNotice(
+                  registeredType === "FACULTY"
+                    ? "Faculty registration submitted. Please sign in and visit a campus gate for RFID verification."
+                    : "Registration submitted. Please sign in and visit a campus gate for RFID verification."
+                );
               }}
             />
           ) : (
             <form className="card" onSubmit={handleLogin}>
-              <h1>Student Sign In</h1>
+              <h1>Student &amp; Faculty Sign In</h1>
               <p>Access your vehicles, sharing rules, exit lock, and campus visit history.</p>
               <label htmlFor="login-user">Login Username</label>
               <input id="login-user" required value={loginForm.login} onChange={(e) => setLoginForm((f) => ({ ...f, login: e.target.value }))} />
               <label htmlFor="login-pass">Password</label>
               <input id="login-pass" type="password" required value={loginForm.password} onChange={(e) => setLoginForm((f) => ({ ...f, password: e.target.value }))} />
               <div className="row">
-                <button type="submit" className="btn btn-primary">Sign In</button>
-                <button type="button" className="btn btn-accent" onClick={() => { setError(""); setView("register"); }}>
-                  Register New Student
+                <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>Sign In</button>
+              </div>
+              <div className="row" style={{ marginTop: 12 }}>
+                <button type="button" className="btn btn-accent" style={{ flex: 1 }} onClick={() => { setError(""); setView("register"); }}>
+                  Register Student
+                </button>
+                <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => { setError(""); setView("register-faculty"); }}>
+                  Register Faculty
                 </button>
               </div>
             </form>
@@ -344,6 +471,7 @@ export function App() {
   }
 
   const ownedVehicles = vehicles.filter((v) => v.accessType === "OWNER");
+  const isFacultyProfile = profile?.memberType === "FACULTY" || profile?.branch === "FACULTY";
 
   return (
     <div className="app-shell">
@@ -382,7 +510,8 @@ export function App() {
               <h2>Account Status</h2>
               <StatusBadge status={profile?.status} />
               <p style={{ marginTop: 12 }}>
-                Student ID: <strong>{profile?.studentNumber}</strong><br />
+                Account Type: <strong>{isFacultyProfile ? "Faculty" : "Student"}</strong><br />
+                {isFacultyProfile ? "Faculty ID" : "Student ID"}: <strong>{profile?.studentNumber}</strong><br />
                 RFID Card: <strong>{profile?.cardLinked ? "Linked" : "Not linked yet"}</strong>
               </p>
             </div>
@@ -563,10 +692,17 @@ export function App() {
           <div className="card">
             <h2>Profile</h2>
             <p>
+              <strong>Account Type:</strong> {isFacultyProfile ? "Faculty" : "Student"}<br />
               <strong>Name:</strong> {profile?.fullName}<br />
-              <strong>Student ID:</strong> {profile?.studentNumber}<br />
-              <strong>Department / Branch:</strong> {profile?.department} / {profile?.branch}<br />
-              <strong>Year / Semester:</strong> Year {profile?.academicYear}, Sem {profile?.semester}<br />
+              <strong>{isFacultyProfile ? "Faculty / Employee ID" : "Student ID"}:</strong> {profile?.studentNumber}<br />
+              {isFacultyProfile ? (
+                <><strong>Department:</strong> {profile?.department}<br /></>
+              ) : (
+                <>
+                  <strong>Department / Branch:</strong> {profile?.department} / {profile?.branch}<br />
+                  <strong>Year / Semester:</strong> Year {profile?.academicYear}, Sem {profile?.semester}<br />
+                </>
+              )}
               <strong>Status:</strong> <StatusBadge status={profile?.status} />
             </p>
           </div>

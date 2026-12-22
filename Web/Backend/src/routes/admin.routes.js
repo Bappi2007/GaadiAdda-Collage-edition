@@ -33,6 +33,7 @@ router.get(
         fullName: s.full_name,
         department: s.department,
         branch: s.branch,
+        memberType: s.branch === "FACULTY" ? "FACULTY" : "STUDENT",
         academicYear: s.academic_year,
         semester: s.semester,
         status: s.status,

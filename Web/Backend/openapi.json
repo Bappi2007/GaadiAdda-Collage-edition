@@ -62,8 +62,8 @@
     },
     "/api/v1/auth/register": {
       "post": {
-        "summary": "Register student with optional vehicles (PENDING_VERIFICATION)",
-        "responses": { "201": { "description": "Created" }, "400": { "description": "Validation error" }, "409": { "description": "Duplicate student/login/plate" } }
+        "summary": "Register student or faculty (memberType=STUDENT|FACULTY) with optional vehicles (PENDING_VERIFICATION)",
+        "responses": { "201": { "description": "Created" }, "400": { "description": "Validation error" }, "409": { "description": "Duplicate student/faculty/login/plate" } }
       }
     },
     "/api/v1/auth/login": {

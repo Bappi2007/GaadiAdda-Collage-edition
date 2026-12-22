@@ -630,4 +630,68 @@ describe("GaadiAdda College Edition M1/M2 contract tests", () => {
     assert.equal(sync2.status, 200);
     assert.equal(sync2.json.data.results[0].idempotentReplay, true);
   });
+
+  it("T20: registers faculty with name, department, and vehicle without branch/year/semester", async () => {
+    const facPlate = `MH15F${runTag.slice(0, 5)}`;
+    const facId = `FAC-${runTag}`;
+    const facLogin = `faculty.${runTag.toLowerCase()}`;
+
+    const badType = await api("/api/v1/auth/register", {
+      method: "POST",
+      body: {
+        memberType: "VISITOR",
+        name: "Invalid Type",
+        facultyId: `BAD-${runTag}`,
+        department: "Physics",
+        login: `bad.${runTag.toLowerCase()}`,
+        password: "FacultyPassword!2026",
+        vehicles: [],
+      },
+    });
+    assert.equal(badType.status, 400);
+    assert.equal(badType.json.error.code, "VALIDATION_ERROR");
+
+    const missingDept = await api("/api/v1/auth/register", {
+      method: "POST",
+      body: {
+        memberType: "FACULTY",
+        name: "Prof No Dept",
+        facultyId: `NOD-${runTag}`,
+        login: `nodept.${runTag.toLowerCase()}`,
+        password: "FacultyPassword!2026",
+        vehicles: [{ plate: facPlate, type: "CAR" }],
+      },
+    });
+    assert.equal(missingDept.status, 400);
+
+    const reg = await api("/api/v1/auth/register", {
+      method: "POST",
+      body: {
+        memberType: "FACULTY",
+        name: "Prof. Synthetic Faculty",
+        facultyId: facId,
+        department: "Computer Science",
+        login: facLogin,
+        password: "FacultyPassword!2026",
+        vehicles: [{ plate: facPlate, type: "CAR" }],
+      },
+    });
+    assert.equal(reg.status, 201);
+    assert.equal(reg.json.data.memberType, "FACULTY");
+    assert.equal(reg.json.data.branch, "FACULTY");
+    assert.equal(reg.json.data.studentNumber, facId);
+    assert.equal(reg.json.data.status, "PENDING_VERIFICATION");
+    assert.equal(reg.json.data.vehicles.length, 1);
+
+    const loginRes = await api("/api/v1/auth/login", {
+      method: "POST",
+      body: { login: facLogin, password: "FacultyPassword!2026", clientType: "android" },
+    });
+    assert.equal(loginRes.status, 200);
+    const meRes = await api("/api/v1/students/me", { token: loginRes.json.data.accessToken });
+    assert.equal(meRes.status, 200);
+    assert.equal(meRes.json.data.memberType, "FACULTY");
+    assert.equal(meRes.json.data.department, "Computer Science");
+    assert.equal(meRes.json.data.studentNumber, facId);
+  });
 });
