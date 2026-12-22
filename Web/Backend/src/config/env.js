@@ -31,6 +31,12 @@ export const env = {
   refreshTokenTtlDays: Number.parseInt(process.env.REFRESH_TOKEN_TTL_DAYS ?? "14", 10),
   cardRefTtlSeconds: Number.parseInt(process.env.CARD_REF_TTL_SECONDS ?? "120", 10),
   offlineCacheTtlSeconds: Number.parseInt(process.env.OFFLINE_CACHE_TTL_SECONDS ?? "900", 10),
+  syncIntervalSeconds: Number.parseInt(process.env.SYNC_INTERVAL_SECONDS ?? "15", 10),
+  offlineEntryEnabled: process.env.OFFLINE_ENTRY_ENABLED !== "false",
+  offlineEntryMaxAgeSeconds: Number.parseInt(process.env.OFFLINE_ENTRY_MAX_AGE_SECONDS ?? "900", 10),
+  // Safe Option D default: disabled until campus administrator enables it explicitly.
+  offlineExitEnabled: process.env.OFFLINE_EXIT_ENABLED === "true",
+  offlineExitMaxAgeSeconds: Number.parseInt(process.env.OFFLINE_EXIT_MAX_AGE_SECONDS ?? "300", 10),
   // Option D safety gate: disabled by default until college approves procedure.
   offlineExceptionsEnabled: process.env.OFFLINE_EXCEPTIONS_ENABLED === "true",
   allowedOrigins: (process.env.CORS_ORIGINS ?? "http://localhost:5173,http://localhost:5174")

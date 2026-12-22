@@ -17,6 +17,28 @@ interface GateRepository {
     suspend fun submitDecision(baseUrl: String, accessToken: String, request: GateDecisionRequest): RepoResult<GateDecisionResponse>
     suspend fun fetchCache(baseUrl: String, accessToken: String, gateId: String, deviceId: String): RepoResult<GateCacheResponse>
     suspend fun syncOfflineEvents(baseUrl: String, accessToken: String, events: List<OfflineSyncItem>): RepoResult<OfflineSyncBatchResponse>
+    suspend fun syncBootstrap(
+        baseUrl: String,
+        accessToken: String,
+        gateId: String,
+        deviceId: String,
+        entity: String,
+        afterVersion: Long,
+        limit: Int = 500,
+    ): RepoResult<BootstrapPageResponse> = RepoResult.Failure("SERVICE_UNAVAILABLE", "Bootstrap sync not implemented.")
+    suspend fun syncDelta(
+        baseUrl: String,
+        accessToken: String,
+        gateId: String,
+        deviceId: String,
+        sinceVersion: Long,
+        limit: Int = 200,
+    ): RepoResult<DeltaSyncResponse> = RepoResult.Failure("SERVICE_UNAVAILABLE", "Delta sync not implemented.")
+    suspend fun syncBatchEvents(
+        baseUrl: String,
+        accessToken: String,
+        events: List<SyncBatchEventDto>,
+    ): RepoResult<SyncBatchEventsResponse> = RepoResult.Failure("SERVICE_UNAVAILABLE", "Batch event sync not implemented.")
 }
 
 private data class ApiErrorBody(val error: ApiErrorDetail?)
@@ -270,6 +292,95 @@ class RealGateRepository : GateRepository {
             RepoResult.Failure("NETWORK_ERROR", "Server unreachable. Queued events remain safe on device.")
         } catch (_: Exception) {
             RepoResult.Failure("SERVICE_UNAVAILABLE", "Sync failed. Queued events will retry automatically.")
+        }
+    }
+
+    override suspend fun syncBootstrap(
+        baseUrl: String,
+        accessToken: String,
+        gateId: String,
+        deviceId: String,
+        entity: String,
+        afterVersion: Long,
+        limit: Int,
+    ): RepoResult<BootstrapPageResponse> {
+        return try {
+            val resp = ApiClient.apiFor(baseUrl).syncBootstrap(
+                bearer = "Bearer $accessToken",
+                gateId = gateId,
+                deviceId = deviceId,
+                entity = entity,
+                afterVersion = afterVersion,
+                limit = limit,
+            )
+            val data = resp.body()?.data
+            if (resp.isSuccessful && data != null) {
+                RepoResult.Success(data)
+            } else {
+                val (code, msg) = parseErrorCode(resp)
+                RepoResult.Failure(code, msg, httpStatus = resp.code(), authExpired = resp.code() == 401)
+            }
+        } catch (_: IOException) {
+            RepoResult.Failure("NETWORK_ERROR", "Cannot reach server for initial sync.")
+        } catch (_: Exception) {
+            RepoResult.Failure("SERVICE_UNAVAILABLE", "Initial sync failed. Retry.")
+        }
+    }
+
+    override suspend fun syncDelta(
+        baseUrl: String,
+        accessToken: String,
+        gateId: String,
+        deviceId: String,
+        sinceVersion: Long,
+        limit: Int,
+    ): RepoResult<DeltaSyncResponse> {
+        return try {
+            val resp = ApiClient.apiFor(baseUrl).syncDelta(
+                bearer = "Bearer $accessToken",
+                gateId = gateId,
+                deviceId = deviceId,
+                sinceVersion = sinceVersion,
+                limit = limit,
+            )
+            val data = resp.body()?.data
+            if (resp.isSuccessful && data != null) {
+                RepoResult.Success(data)
+            } else {
+                val (code, msg) = parseErrorCode(resp)
+                RepoResult.Failure(code, msg, httpStatus = resp.code(), authExpired = resp.code() == 401)
+            }
+        } catch (_: IOException) {
+            RepoResult.Failure("NETWORK_ERROR", "Server unreachable. Using verified local data.")
+        } catch (_: Exception) {
+            RepoResult.Failure("SERVICE_UNAVAILABLE", "Incremental sync failed.")
+        }
+    }
+
+    override suspend fun syncBatchEvents(
+        baseUrl: String,
+        accessToken: String,
+        events: List<SyncBatchEventDto>,
+    ): RepoResult<SyncBatchEventsResponse> {
+        if (events.size > 50) {
+            return RepoResult.Failure("VALIDATION_ERROR", "Sync batch exceeds max 50 events.")
+        }
+        return try {
+            val resp = ApiClient.apiFor(baseUrl).syncBatchEvents(
+                bearer = "Bearer $accessToken",
+                body = SyncBatchEventsRequest(events = events),
+            )
+            val data = resp.body()?.data
+            if (resp.isSuccessful && data != null) {
+                RepoResult.Success(data)
+            } else {
+                val (code, msg) = parseErrorCode(resp)
+                RepoResult.Failure(code, msg, httpStatus = resp.code(), authExpired = resp.code() == 401)
+            }
+        } catch (_: IOException) {
+            RepoResult.Failure("NETWORK_ERROR", "Server unreachable. Pending events remain queued locally.")
+        } catch (_: Exception) {
+            RepoResult.Failure("SERVICE_UNAVAILABLE", "Event upload failed. Will retry automatically.")
         }
     }
 }

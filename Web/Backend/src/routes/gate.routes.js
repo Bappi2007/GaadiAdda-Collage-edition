@@ -4,6 +4,7 @@ import { getPool } from "../config/db.js";
 import { env } from "../config/env.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { writeAudit } from "../utils/audit.js";
+import { syncHub } from "../ws/syncHub.js";
 import {
   canonicalizeUidHex,
   computeRequestHash,
@@ -179,6 +180,7 @@ router.post(
       });
 
       await client.query("COMMIT");
+      syncHub.notifyCampus(req.auth.campusId, "CARD_LINKED");
       return sendData(
         res,
         {
@@ -576,6 +578,7 @@ router.post(
           safeMetadata: { eventId, vehicleId, gateId, deviceId, studentId: cs.student_id },
         });
         await client.query("COMMIT");
+        syncHub.notifyCampus(req.auth.campusId, "VISIT_CHANGED");
         return sendData(res, {
           eventId,
           decision: "AUTHORIZED",
@@ -633,6 +636,7 @@ router.post(
         safeMetadata: { eventId, vehicleId, gateId, deviceId, studentId: cs.student_id, lockVersion },
       });
       await client.query("COMMIT");
+      syncHub.notifyCampus(req.auth.campusId, "VISIT_CHANGED");
       return sendData(res, {
         eventId,
         decision: "AUTHORIZED",

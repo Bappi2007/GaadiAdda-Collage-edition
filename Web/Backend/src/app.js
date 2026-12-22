@@ -7,6 +7,7 @@ import { adminRouter } from "./routes/admin.routes.js";
 import { authRouter, meHandler } from "./routes/auth.routes.js";
 import { gateRouter } from "./routes/gate.routes.js";
 import { studentRouter } from "./routes/student.routes.js";
+import { syncRouter } from "./routes/sync.routes.js";
 import { AppError, sendError } from "./utils/errors.js";
 
 export function createApp() {
@@ -47,6 +48,7 @@ export function createApp() {
   app.use("/api/v1/auth", authRouter);
   app.get("/api/v1/me", requireAuth, meHandler);
   app.use("/api/v1", studentRouter);
+  app.use("/api/v1/gate/sync", syncRouter);
   app.use("/api/v1/gate", gateRouter);
   app.use("/api/v1/admin", adminRouter);
 

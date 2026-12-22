@@ -6,6 +6,8 @@ import { writeAudit } from "../utils/audit.js";
 import { hashPassword } from "../utils/crypto.js";
 import { AppError, asyncHandler, sendData } from "../utils/errors.js";
 import { isUuid, isValidNonEmptyString, parseLimit } from "../utils/normalize.js";
+import { getCampusSyncPolicy } from "../utils/syncPolicy.js";
+import { syncHub } from "../ws/syncHub.js";
 
 const router = express.Router();
 
@@ -118,6 +120,7 @@ router.post(
         safeMetadata: { studentId: upd.rows[0].student_id, reason: reason.trim() },
       });
       await client.query("COMMIT");
+      syncHub.notifyCampus(req.auth.campusId, "CARD_REVOKED");
       return sendData(res, { id: cardId, status: "REVOKED", revokedAt: upd.rows[0].revoked_at });
     } catch (err) {
       await client.query("ROLLBACK").catch(() => {});
@@ -627,6 +630,97 @@ router.post(
       );
     }
     throw new AppError(503, "SERVICE_UNAVAILABLE", "Exception workflow awaiting pilot procedure.");
+  })
+);
+
+router.get(
+  "/sync-policy",
+  asyncHandler(async (req, res) => {
+    const policy = await getCampusSyncPolicy(getPool(), req.auth.campusId);
+    return sendData(res, policy);
+  })
+);
+
+router.patch(
+  "/sync-policy",
+  asyncHandler(async (req, res) => {
+    const {
+      syncIntervalSeconds,
+      offlineEntryEnabled,
+      offlineEntryMaxAgeSeconds,
+      offlineExitEnabled,
+      offlineExitMaxAgeSeconds,
+    } = req.body ?? {};
+
+    const pool = getPool();
+    const current = await getCampusSyncPolicy(pool, req.auth.campusId);
+
+    const nextInterval = syncIntervalSeconds ?? current.syncIntervalSeconds;
+    const nextEntryEnabled = offlineEntryEnabled ?? current.offlineEntryEnabled;
+    const nextEntryMaxAge = offlineEntryMaxAgeSeconds ?? current.offlineEntryMaxAgeSeconds;
+    const nextExitEnabled = offlineExitEnabled ?? current.offlineExitEnabled;
+    const nextExitMaxAge = offlineExitMaxAgeSeconds ?? current.offlineExitMaxAgeSeconds;
+
+    if (
+      !Number.isInteger(nextInterval) || nextInterval < 5 || nextInterval > 300 ||
+      typeof nextEntryEnabled !== "boolean" ||
+      !Number.isInteger(nextEntryMaxAge) || nextEntryMaxAge < 60 || nextEntryMaxAge > 86400 ||
+      typeof nextExitEnabled !== "boolean" ||
+      !Number.isInteger(nextExitMaxAge) || nextExitMaxAge < 30 || nextExitMaxAge > 1800
+    ) {
+      throw new AppError(400, "VALIDATION_ERROR", "Invalid sync policy parameters.");
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `INSERT INTO campus_sync_policy
+           (campus_id, sync_interval_seconds, offline_entry_enabled, offline_entry_max_age_seconds,
+            offline_exit_enabled, offline_exit_max_age_seconds, updated_at, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, now(), $7)
+         ON CONFLICT (campus_id) DO UPDATE SET
+           sync_interval_seconds = EXCLUDED.sync_interval_seconds,
+           offline_entry_enabled = EXCLUDED.offline_entry_enabled,
+           offline_entry_max_age_seconds = EXCLUDED.offline_entry_max_age_seconds,
+           offline_exit_enabled = EXCLUDED.offline_exit_enabled,
+           offline_exit_max_age_seconds = EXCLUDED.offline_exit_max_age_seconds,
+           updated_at = now(),
+           updated_by = EXCLUDED.updated_by`,
+        [
+          req.auth.campusId,
+          nextInterval,
+          nextEntryEnabled,
+          nextEntryMaxAge,
+          nextExitEnabled,
+          nextExitMaxAge,
+          req.auth.accountId,
+        ]
+      );
+      await writeAudit(client, {
+        campusId: req.auth.campusId,
+        actorAccountId: req.auth.accountId,
+        action: "ADMIN_SYNC_POLICY_UPDATED",
+        entityType: "campus_sync_policy",
+        entityId: req.auth.campusId,
+        requestId: req.requestId,
+        safeMetadata: {
+          syncIntervalSeconds: nextInterval,
+          offlineEntryEnabled: nextEntryEnabled,
+          offlineEntryMaxAgeSeconds: nextEntryMaxAge,
+          offlineExitEnabled: nextExitEnabled,
+          offlineExitMaxAgeSeconds: nextExitMaxAge,
+        },
+      });
+      await client.query("COMMIT");
+      syncHub.notifyCampus(req.auth.campusId, "POLICY_CHANGED");
+      return sendData(res, await getCampusSyncPolicy(pool, req.auth.campusId));
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
   })
 );
 

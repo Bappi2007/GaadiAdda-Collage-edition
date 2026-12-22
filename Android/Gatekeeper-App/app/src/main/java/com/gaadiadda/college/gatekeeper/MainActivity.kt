@@ -1,6 +1,10 @@
 package com.gaadiadda.college.gatekeeper
 
 import android.Manifest
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -16,8 +20,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gaadiadda.college.gatekeeper.ble.Esp32BleGattClient
 import com.gaadiadda.college.gatekeeper.ble.Hc05SppScanSource
@@ -28,14 +35,19 @@ import com.gaadiadda.college.gatekeeper.data.OfflineCacheStore
 import com.gaadiadda.college.gatekeeper.data.OfflineQueueStore
 import com.gaadiadda.college.gatekeeper.data.RealGateRepository
 import com.gaadiadda.college.gatekeeper.data.SecureSessionStore
+import com.gaadiadda.college.gatekeeper.data.local.GaadiAddaDatabase
+import com.gaadiadda.college.gatekeeper.data.local.SyncLookupKeyStore
 import com.gaadiadda.college.gatekeeper.debug.PlatformSimulationProvider
 import com.gaadiadda.college.gatekeeper.domain.TransportKind
+import com.gaadiadda.college.gatekeeper.sync.AutoSyncEngine
+import com.gaadiadda.college.gatekeeper.sync.SyncWebSocketClient
 import com.gaadiadda.college.gatekeeper.ui.GatekeeperDashboardScreen
 import com.gaadiadda.college.gatekeeper.ui.GatekeeperLoginScreen
 import com.gaadiadda.college.gatekeeper.ui.GatekeeperViewModel
 import com.gaadiadda.college.gatekeeper.ui.theme.GaadiAddaTheme
 import com.gaadiadda.college.gatekeeper.work.OfflineSyncConfig
 import com.gaadiadda.college.gatekeeper.work.OfflineSyncScheduler
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,18 +56,38 @@ class MainActivity : ComponentActivity() {
 
         val appContext = applicationContext
         OfflineSyncScheduler.ensurePeriodic(appContext)
+
+        val encryptedDb = GaadiAddaDatabase.getInstance(appContext)
+        val localDao = encryptedDb.gateVerificationDao()
+        val lookupKeyStore = SyncLookupKeyStore(appContext)
+        val repository = RealGateRepository()
+        val autoSyncEngine = AutoSyncEngine(
+            dao = localDao,
+            lookupKeyStore = lookupKeyStore,
+            repository = repository,
+        )
+
+        var wsClientRef: SyncWebSocketClient? = null
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return GatekeeperViewModel(
-                    repository = RealGateRepository(),
+                    repository = repository,
                     simulation = PlatformSimulationProvider.create(),
                     sessionStore = SecureSessionStore(appContext),
                     historyStore = LocalHistoryStore(appContext),
                     cacheStore = OfflineCacheStore(appContext),
                     queueStore = OfflineQueueStore(appContext),
+                    localDao = localDao,
+                    lookupKeyStore = lookupKeyStore,
+                    syncEngine = autoSyncEngine,
                     onScheduleSync = { OfflineSyncScheduler.enqueueOneTime(appContext) },
-                    onSyncConfigChanged = { baseUrl, gateId -> OfflineSyncConfig.save(appContext, baseUrl, gateId) },
+                    onSyncConfigChanged = { baseUrl, gateId ->
+                        OfflineSyncConfig.save(appContext, baseUrl, gateId, BuildConfig.DEFAULT_DEVICE_ID)
+                    },
+                    onSessionReadyForSync = { baseUrl, accessToken ->
+                        wsClientRef?.connect(baseUrl, accessToken)
+                    },
                 ) as T
             }
         }
@@ -64,6 +96,71 @@ class MainActivity : ComponentActivity() {
             GaadiAddaTheme {
                 val vm: GatekeeperViewModel = viewModel(factory = factory)
                 val uiState by vm.state.collectAsState()
+                val lifecycleOwner = LocalLifecycleOwner.current
+
+                // WebSocket live push hint client triggering immediate incremental delta sync.
+                val wsClient = remember {
+                    SyncWebSocketClient(
+                        onDeltaHint = { vm.triggerIncrementalSync(manual = false) },
+                        onConnectionChanged = { autoSyncEngine.setWsConnected(it) },
+                    )
+                }
+                DisposableEffect(wsClient) {
+                    wsClientRef = wsClient
+                    onDispose { wsClient.disconnect() }
+                }
+
+                // Network reconnection listener triggering immediate sync when connectivity returns.
+                DisposableEffect(appContext) {
+                    val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                    val callback = object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            vm.onNetworkAvailabilityChanged(true)
+                        }
+
+                        override fun onLost(network: Network) {
+                            val active = cm?.activeNetwork
+                            val caps = active?.let { cm.getNetworkCapabilities(it) }
+                            val stillConnected = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                            vm.onNetworkAvailabilityChanged(stillConnected)
+                        }
+                    }
+                    runCatching { cm?.registerDefaultNetworkCallback(callback) }
+                    onDispose {
+                        runCatching { cm?.unregisterNetworkCallback(callback) }
+                    }
+                }
+
+                // Trigger immediate incremental sync when app resumes.
+                DisposableEffect(lifecycleOwner, uiState.authenticated) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME && uiState.authenticated) {
+                            vm.triggerIncrementalSync(manual = false)
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
+                // Lifecycle-aware foreground incremental sync loop (default 15s, admin-configurable).
+                // Does NOT use periodic WorkManager for 15s polling.
+                LaunchedEffect(
+                    uiState.authenticated,
+                    uiState.syncSnapshot.syncIntervalSeconds,
+                    uiState.syncSnapshot.consecutiveFailures,
+                ) {
+                    if (!uiState.authenticated) {
+                        wsClient.disconnect()
+                        return@LaunchedEffect
+                    }
+                    while (true) {
+                        val intervalMs = (uiState.syncSnapshot.syncIntervalSeconds.coerceIn(5, 300) * 1000L)
+                        val backoffMs = autoSyncEngine.nextBackoffMs(uiState.syncSnapshot.consecutiveFailures)
+                        val waitMs = maxOf(intervalMs, backoffMs)
+                        delay(waitMs)
+                        vm.triggerIncrementalSync(manual = false)
+                    }
+                }
 
                 val activeSource: ScanSource = remember(uiState.transportKind) {
                     when (uiState.transportKind) {
@@ -182,10 +279,11 @@ class MainActivity : ComponentActivity() {
                         onConfirmCardLink = { vm.confirmCardLink() },
                         onUpdateSettings = { url, gate, dev -> vm.updateSettings(url, gate, dev) },
                         onRefreshCache = { vm.refreshOfflineCache(silent = false) },
-                        onSyncNow = { vm.syncOfflineQueueNow() },
+                        onSyncNow = { vm.triggerIncrementalSync(manual = true) },
                         onResetNextScan = { vm.nextScan() },
                         onLogout = {
                             connectAttempt = 0
+                            wsClient.disconnect()
                             activeSource.disconnect()
                             vm.logout()
                         },

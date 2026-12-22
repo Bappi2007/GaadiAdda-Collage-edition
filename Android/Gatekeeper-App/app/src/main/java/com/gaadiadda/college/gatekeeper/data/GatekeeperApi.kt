@@ -203,4 +203,29 @@ interface GatekeeperApi {
         @Header("Authorization") bearer: String,
         @Body body: OfflineSyncBatchRequest,
     ): Response<ApiEnvelope<OfflineSyncBatchResponse>>
+
+    @GET("api/v1/gate/sync/bootstrap")
+    suspend fun syncBootstrap(
+        @Header("Authorization") bearer: String,
+        @Query("gateId") gateId: String,
+        @Query("deviceId") deviceId: String,
+        @Query("entity") entity: String,
+        @Query("afterVersion") afterVersion: Long,
+        @Query("limit") limit: Int = 500,
+    ): Response<ApiEnvelope<BootstrapPageResponse>>
+
+    @GET("api/v1/gate/sync/delta")
+    suspend fun syncDelta(
+        @Header("Authorization") bearer: String,
+        @Query("gateId") gateId: String,
+        @Query("deviceId") deviceId: String,
+        @Query("sinceVersion") sinceVersion: Long,
+        @Query("limit") limit: Int = 200,
+    ): Response<ApiEnvelope<DeltaSyncResponse>>
+
+    @POST("api/v1/gate/sync/events")
+    suspend fun syncBatchEvents(
+        @Header("Authorization") bearer: String,
+        @Body body: SyncBatchEventsRequest,
+    ): Response<ApiEnvelope<SyncBatchEventsResponse>>
 }

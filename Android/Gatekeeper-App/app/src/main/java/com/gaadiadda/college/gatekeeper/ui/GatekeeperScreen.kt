@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +77,7 @@ import com.gaadiadda.college.gatekeeper.domain.HistorySummary
 import com.gaadiadda.college.gatekeeper.domain.PendingDecisionSubmission
 import com.gaadiadda.college.gatekeeper.domain.SimScenario
 import com.gaadiadda.college.gatekeeper.domain.TransportKind
+import com.gaadiadda.college.gatekeeper.sync.SyncEngineSnapshot
 import com.gaadiadda.college.gatekeeper.ui.components.AccentActionButton
 import com.gaadiadda.college.gatekeeper.ui.components.BannerCard
 import com.gaadiadda.college.gatekeeper.ui.components.BrandCard
@@ -141,6 +143,7 @@ data class GatekeeperScreenModel(
     val cacheStatus: CacheStatusSummary = CacheStatusSummary(),
     val syncBusy: Boolean = false,
     val syncBanner: String? = null,
+    val syncSnapshot: SyncEngineSnapshot = SyncEngineSnapshot(),
 ) {
     fun withLinkSearchFaculty(isFaculty: Boolean) = copy(
         linkSearchFaculty = isFaculty,
@@ -642,6 +645,7 @@ private fun HomeGateContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            val totalPending = maxOf(model.historySummary.pending, model.syncSnapshot.pendingCount + model.syncSnapshot.failedCount)
             StatusPill(
                 label = readerLabel,
                 tone = when {
@@ -655,19 +659,36 @@ private fun HomeGateContent(
                     .clickable { onNavigate(AppScreen.READER) },
             )
             StatusPill(
-                label = if (model.apiOnline) "API Online" else "API Offline",
+                label = if (model.apiOnline) "Online" else "Offline",
                 tone = if (model.apiOnline) PillTone.NAVY_SOLID else PillTone.ORANGE_ACCENT,
                 iconRes = if (model.apiOnline) R.drawable.ic_status_cloud else R.drawable.ic_status_alert,
                 modifier = Modifier.weight(1f),
             )
             StatusPill(
-                label = "${model.historySummary.pending} Pending",
-                tone = if (model.historySummary.pending > 0) PillTone.ORANGE_ACCENT else PillTone.OUTLINED_LIGHT,
+                label = if (model.syncSnapshot.syncing) "Syncing…" else "$totalPending Pending",
+                tone = if (totalPending > 0 || !model.syncSnapshot.initialSyncComplete) PillTone.ORANGE_ACCENT else PillTone.OUTLINED_LIGHT,
                 iconRes = R.drawable.ic_status_sync,
                 modifier = Modifier
                     .weight(1f)
                     .clickable { onNavigate(AppScreen.HISTORY_SYNC) },
             )
+        }
+        if (model.syncSnapshot.syncing && !model.syncSnapshot.initialSyncComplete) {
+            LinearProgressIndicator(
+                progress = { (model.syncSnapshot.progressPercent.coerceIn(0, 100)) / 100f },
+                color = GaadiAddaColors.Navy,
+                trackColor = GaadiAddaColors.LightGrey,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp),
+            )
+            if (model.syncSnapshot.progressLabel.isNotBlank()) {
+                Text(
+                    text = "${model.syncSnapshot.progressLabel} (${model.syncSnapshot.progressPercent}%)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GaadiAddaColors.Navy,
+                )
+            }
         }
     }
 
@@ -1713,6 +1734,66 @@ private fun HistorySyncScreen(
 ) {
     val s = model.historySummary
     val c = model.cacheStatus
+    val sy = model.syncSnapshot
+
+    // Offline-First Incremental Sync Engine status card (strict 4-colour palette)
+    BrandCard(highlighted = !sy.initialSyncComplete || sy.conflictCount > 0 || sy.failedCount > 0, spacing = GaadiAddaSpacing.Sm) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Local-First Sync Engine",
+                style = MaterialTheme.typography.titleLarge,
+                color = GaadiAddaColors.Navy,
+            )
+            StatusPill(
+                label = when {
+                    sy.syncing -> "SYNCING"
+                    sy.initialSyncComplete && !sy.clockRollback -> "READY"
+                    else -> "SYNC NEEDED"
+                },
+                tone = if (sy.initialSyncComplete && !sy.clockRollback) PillTone.NAVY_SOLID else PillTone.ORANGE_ACCENT,
+                iconRes = if (sy.initialSyncComplete) R.drawable.ic_status_check else R.drawable.ic_status_sync,
+            )
+        }
+        if (sy.syncing) {
+            LinearProgressIndicator(
+                progress = { sy.progressPercent.coerceIn(0, 100) / 100f },
+                color = GaadiAddaColors.Navy,
+                trackColor = GaadiAddaColors.LightGrey,
+                modifier = Modifier.fillMaxWidth().height(6.dp),
+            )
+        }
+        DetailRow("Mode / Live Push", "${if (model.apiOnline) "ONLINE" else "OFFLINE"} • WS ${if (sy.wsConnected) "LIVE" else "POLL ${sy.syncIntervalSeconds}s"}")
+        DetailRow("Cursor / Cached", "v${sy.lastCursor} • ${sy.cachedStudents} ppl, ${sy.cachedCards} cards, ${sy.cachedVehicles} veh")
+        if (!sy.lastSuccessSyncIso.isNullOrBlank()) {
+            DetailRow("Last Sync", "${formatIst(sy.lastSuccessSyncIso)} (${sy.dataAgeSeconds ?: 0}s ago)")
+        }
+        DetailRow("Offline Entry", if (sy.offlineEntryEnabled) "ON (max ${sy.offlineEntryMaxAgeSeconds / 60}m)" else "OFF")
+        DetailRow("Offline Exit", if (sy.offlineExitEnabled) "ON (max ${sy.offlineExitMaxAgeSeconds / 60}m)" else "DISABLED (Policy)")
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm)) {
+            MetricTile("Pending", sy.pendingCount.toString(), highlighted = sy.pendingCount > 0, modifier = Modifier.weight(1f))
+            MetricTile("Syncing", sy.syncingCount.toString(), modifier = Modifier.weight(1f))
+            MetricTile("Synced", sy.syncedCount.toString(), modifier = Modifier.weight(1f))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm)) {
+            MetricTile("Failed", sy.failedCount.toString(), highlighted = sy.failedCount > 0, modifier = Modifier.weight(1f))
+            MetricTile("Conflict", sy.conflictCount.toString(), highlighted = sy.conflictCount > 0, modifier = Modifier.weight(1f))
+        }
+        if (!sy.lastError.isNullOrBlank()) {
+            BannerCard(title = "Last Sync Error", body = sy.lastError, iconRes = R.drawable.ic_status_alert, highlighted = true)
+        }
+        AccentActionButton(
+            text = if (sy.syncing || model.syncBusy) "Synchronizing…" else "Sync Now",
+            loading = sy.syncing || model.syncBusy,
+            enabled = !model.busy,
+            iconRes = R.drawable.ic_status_sync,
+            height = 48.dp,
+            onClick = onSyncNow,
+        )
+    }
 
     // Offline cache snapshot card
     BrandCard(highlighted = !c.isFresh, spacing = GaadiAddaSpacing.Sm) {

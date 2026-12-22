@@ -729,4 +729,155 @@ describe("GaadiAdda College Edition M1/M2 contract tests", () => {
     assert.equal(gkLookup.json.data.studentNumber, facMobile);
     assert.equal(gkLookup.json.data.department, "Computer Science");
   });
+
+  it("T21: offline-first bootstrap, incremental delta sync, batch events, idempotency, conflict & policy", async () => {
+    // 1. Paginated bootstrap (students) returns lookupKey on first page & zero raw UIDs on cards
+    const bootStudents = await api(
+      `/api/v1/gate/sync/bootstrap?gateId=${SYNTHETIC_IDS.gateMain}&deviceId=${SYNTHETIC_IDS.deviceAndroidMain}&entity=students&afterVersion=0&limit=500`,
+      { token: gkToken }
+    );
+    assert.equal(bootStudents.status, 200);
+    assert.ok(bootStudents.json.data.lookupKey);
+    assert.ok(bootStudents.json.data.items.length >= 2);
+    const lookupKey = bootStudents.json.data.lookupKey;
+
+    const bootCards = await api(
+      `/api/v1/gate/sync/bootstrap?gateId=${SYNTHETIC_IDS.gateMain}&deviceId=${SYNTHETIC_IDS.deviceAndroidMain}&entity=cards&afterVersion=0&limit=500`,
+      { token: gkToken }
+    );
+    assert.equal(bootCards.status, 200);
+    const ownerCard = bootCards.json.data.items.find((c) => c.id === ownerCardId);
+    assert.ok(ownerCard);
+    assert.ok(ownerCard.lookupDigest);
+    assert.equal(ownerCard.uidHex, undefined);
+    // Verify Android local HMAC-SHA256 formula matches server digest verbatim (preserving leading zero bytes)
+    const expectedDigest = crypto
+      .createHmac("sha256", lookupKey)
+      .update(Buffer.from(ownerUidHex, "hex"))
+      .digest("hex");
+    assert.equal(ownerCard.lookupDigest, expectedDigest);
+
+    const baseCursor = bootCards.json.data.serverCursor;
+
+    // 2. Make ONE small change (admin reads policy, owner toggles lock on vehicle) -> delta returns ONLY changed row!
+    const lockRes = await api(`/api/v1/vehicles/${ownerVehicleId}/lock`, {
+      method: "PUT",
+      headers: { Cookie: ownerCookie, "X-CSRF-Token": ownerCsrf },
+      body: { locked: true },
+    });
+    assert.equal(lockRes.status, 200);
+
+    const delta = await api(
+      `/api/v1/gate/sync/delta?gateId=${SYNTHETIC_IDS.gateMain}&deviceId=${SYNTHETIC_IDS.deviceAndroidMain}&sinceVersion=${baseCursor}&limit=200`,
+      { token: gkToken }
+    );
+    assert.equal(delta.status, 200);
+    assert.equal(delta.json.data.students.length, 0);
+    assert.equal(delta.json.data.vehicles.length, 1);
+    assert.equal(delta.json.data.vehicles[0].id, ownerVehicleId);
+    assert.equal(delta.json.data.vehicles[0].exitLocked, true);
+    assert.ok(delta.json.data.nextCursor > baseCursor);
+
+    // 3. Batch event upload: offline EXIT while policy disabled -> preserved as CONFLICT (never dropped!)
+    const exitEvtId = crypto.randomUUID();
+    const policyGet = await api("/api/v1/admin/sync-policy", { token: adminToken });
+    assert.equal(policyGet.status, 200);
+    assert.equal(policyGet.json.data.offlineExitEnabled, false);
+
+    const batch1 = await api("/api/v1/gate/sync/events", {
+      method: "POST",
+      token: gkToken,
+      body: {
+        events: [
+          {
+            eventId: exitEvtId,
+            direction: "EXIT",
+            studentId: ownerStudentId,
+            cardId: ownerCardId,
+            vehicleId: ownerVehicleId,
+            gateId: SYNTHETIC_IDS.gateMain,
+            deviceId: SYNTHETIC_IDS.deviceAndroidMain,
+            mode: "OFFLINE",
+            authDataVersion: baseCursor,
+            occurredAt: new Date().toISOString(),
+            localOutcome: "AUTHORIZED",
+          },
+        ],
+      },
+    });
+    assert.equal(batch1.status, 200);
+    assert.equal(batch1.json.data.results[0].status, "CONFLICT");
+    assert.equal(batch1.json.data.results[0].reasonCode, "OFFLINE_APPROVAL_REQUIRED");
+
+    // 4. Retrying same eventId is idempotent!
+    const batchRetry = await api("/api/v1/gate/sync/events", {
+      method: "POST",
+      token: gkToken,
+      body: {
+        events: [
+          {
+            eventId: exitEvtId,
+            direction: "EXIT",
+            studentId: ownerStudentId,
+            cardId: ownerCardId,
+            vehicleId: ownerVehicleId,
+            gateId: SYNTHETIC_IDS.gateMain,
+            deviceId: SYNTHETIC_IDS.deviceAndroidMain,
+            mode: "OFFLINE",
+            authDataVersion: baseCursor,
+            occurredAt: new Date().toISOString(),
+            localOutcome: "AUTHORIZED",
+          },
+        ],
+      },
+    });
+    assert.equal(batchRetry.status, 200);
+    assert.equal(batchRetry.json.data.results[0].idempotentReplay, true);
+
+    // 5. Admin temporarily enables offline exit (5 min); locked vehicle STILL returns CONFLICT VEHICLE_LOCKED!
+    const updPolicy = await api("/api/v1/admin/sync-policy", {
+      method: "PATCH",
+      token: adminToken,
+      body: { offlineExitEnabled: true, offlineExitMaxAgeSeconds: 300, syncIntervalSeconds: 15 },
+    });
+    assert.equal(updPolicy.status, 200);
+    assert.equal(updPolicy.json.data.offlineExitEnabled, true);
+
+    const lockedExitEvt = await api("/api/v1/gate/sync/events", {
+      method: "POST",
+      token: gkToken,
+      body: {
+        events: [
+          {
+            eventId: crypto.randomUUID(),
+            direction: "EXIT",
+            studentId: ownerStudentId,
+            cardId: ownerCardId,
+            vehicleId: ownerVehicleId,
+            gateId: SYNTHETIC_IDS.gateMain,
+            deviceId: SYNTHETIC_IDS.deviceAndroidMain,
+            mode: "OFFLINE",
+            authDataVersion: delta.json.data.nextCursor,
+            occurredAt: new Date().toISOString(),
+            localOutcome: "AUTHORIZED",
+          },
+        ],
+      },
+    });
+    assert.equal(lockedExitEvt.status, 200);
+    assert.equal(lockedExitEvt.json.data.results[0].status, "CONFLICT");
+    assert.equal(lockedExitEvt.json.data.results[0].reasonCode, "VEHICLE_LOCKED");
+
+    // Restore safe default policy (offlineExitEnabled = false) and unlock vehicle
+    await api("/api/v1/admin/sync-policy", {
+      method: "PATCH",
+      token: adminToken,
+      body: { offlineExitEnabled: false, offlineExitMaxAgeSeconds: 300 },
+    });
+    await api(`/api/v1/vehicles/${ownerVehicleId}/lock`, {
+      method: "PUT",
+      headers: { Cookie: ownerCookie, "X-CSRF-Token": ownerCsrf },
+      body: { locked: false },
+    });
+  });
 });

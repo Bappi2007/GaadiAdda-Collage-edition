@@ -69,6 +69,10 @@ object ReasonMessages {
         "RESULT_UNKNOWN" -> "Result unknown. Response was lost — retry the identical request."
         "STUDENT_ACTIVE" -> "Card linked and student activated. Zero visits created."
         "SYNC_CONFLICT" -> "Uploaded for admin review (offline provisional entry)."
+        "INITIAL_SYNC_REQUIRED" -> "Initial full sync required before offline verification is enabled."
+        "OFFLINE_EXIT_EXPIRED" -> "Offline exit freshness limit expired. Reconnect to sync before authorizing exit."
+        "OFFLINE_ENTRY_DISABLED" -> "Offline entry is disabled by campus administrator policy."
+        "CLOCK_ROLLBACK" -> "Clock rollback or device reboot detected. Connect to sync before offline verification."
         else -> code
     }
 }

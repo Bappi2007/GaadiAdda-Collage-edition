@@ -2,6 +2,7 @@ import express from "express";
 import { getPool } from "../config/db.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { writeAudit } from "../utils/audit.js";
+import { syncHub } from "../ws/syncHub.js";
 import { AppError, asyncHandler, sendData } from "../utils/errors.js";
 import {
   isUuid,
@@ -419,6 +420,7 @@ router.put(
       });
 
       await client.query("COMMIT");
+      syncHub.notifyCampus(req.auth.campusId, locked ? "VEHICLE_LOCKED" : "VEHICLE_UNLOCKED");
       return sendData(res, {
         vehicleId,
         locked: row.exit_locked,
@@ -588,6 +590,7 @@ router.post(
       });
 
       await client.query("COMMIT");
+      syncHub.notifyCampus(req.auth.campusId, "SHARE_UPDATED");
       return sendData(
         res,
         {
@@ -657,6 +660,7 @@ router.delete(
       });
 
       await client.query("COMMIT");
+      syncHub.notifyCampus(req.auth.campusId, "SHARE_UPDATED");
       return sendData(res, { id: upd.rows[0].id, revokedAt: upd.rows[0].revoked_at });
     } catch (err) {
       await client.query("ROLLBACK").catch(() => {});

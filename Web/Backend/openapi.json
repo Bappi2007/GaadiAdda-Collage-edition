@@ -95,7 +95,14 @@
     "/api/v1/gate/cards/link": { "post": { "summary": "In-person verified RFID link (activates student)", "responses": { "201": { "description": "Linked" }, "409": { "description": "CARD_ALREADY_LINKED" } } } },
     "/api/v1/gate/cards/resolve": { "post": { "summary": "Resolve RFID UID to opaque scoped cardRef + eligible plates", "responses": { "200": { "description": "OK" } } } },
     "/api/v1/gate/decisions": { "post": { "summary": "Atomic idempotent ENTRY/EXIT decision (lock denies everyone)", "responses": { "200": { "description": "AUTHORIZED or DENIED", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GateDecisionResponse" } } } }, "409": { "description": "IDEMPOTENCY_CONFLICT" } } } },
-    "/api/v1/gate/cache": { "get": { "summary": "Assigned gate offline cache snapshot", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/gate/cache": { "get": { "summary": "Assigned gate offline cache snapshot (legacy)", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/gate/sync/bootstrap": { "get": { "summary": "Paginated initial full sync of authorized verification tables (no raw UIDs)", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/gate/sync/delta": { "get": { "summary": "Incremental delta sync by monotonic sync_version cursor", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/gate/sync/events": { "post": { "summary": "Idempotent batch upload (max 50) of online/offline entry & exit events", "responses": { "200": { "description": "Per-event SYNCED/CONFLICT/FAILED results" } } } },
+    "/api/v1/admin/sync-policy": {
+      "get": { "summary": "Get campus offline-first sync policy", "responses": { "200": { "description": "OK" } } },
+      "patch": { "summary": "Update campus sync interval and offline entry/exit freshness limits", "responses": { "200": { "description": "OK" } } }
+    },
     "/api/v1/gate/sync": { "post": { "summary": "Reconcile offline event batch (max 50)", "responses": { "200": { "description": "Per-event results" } } } },
     "/api/v1/gate/exceptions/request": { "post": { "summary": "Option D manual exit exception (disabled unless approved)", "responses": { "403": { "description": "OFFLINE_APPROVAL_REQUIRED" } } } },
     "/api/v1/admin/students": { "get": { "summary": "List students", "responses": { "200": { "description": "OK" } } } },

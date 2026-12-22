@@ -18,12 +18,18 @@ import com.gaadiadda.college.gatekeeper.data.SecureSessionStore
 import com.gaadiadda.college.gatekeeper.data.StoredSession
 import com.gaadiadda.college.gatekeeper.data.SyncBatchOutcome
 import com.gaadiadda.college.gatekeeper.data.SyncState
+import com.gaadiadda.college.gatekeeper.data.local.GateVerificationDao
+import com.gaadiadda.college.gatekeeper.data.local.PendingGateEventEntity
+import com.gaadiadda.college.gatekeeper.data.local.PendingSyncStatus
+import com.gaadiadda.college.gatekeeper.data.local.SyncLookupKeyStore
+import com.gaadiadda.college.gatekeeper.data.local.VisitEntity
 import com.gaadiadda.college.gatekeeper.domain.AppScreen
 import com.gaadiadda.college.gatekeeper.domain.CacheStatusSummary
 import com.gaadiadda.college.gatekeeper.domain.DecisionDisplay
 import com.gaadiadda.college.gatekeeper.domain.GateMode
 import com.gaadiadda.college.gatekeeper.domain.GateUiState
 import com.gaadiadda.college.gatekeeper.domain.HistorySummary
+import com.gaadiadda.college.gatekeeper.domain.LocalGateVerifier
 import com.gaadiadda.college.gatekeeper.domain.OfflinePolicy
 import com.gaadiadda.college.gatekeeper.domain.PendingDecisionSubmission
 import com.gaadiadda.college.gatekeeper.domain.ReasonMessages
@@ -31,6 +37,8 @@ import com.gaadiadda.college.gatekeeper.domain.RepoResult
 import com.gaadiadda.college.gatekeeper.domain.SimScenario
 import com.gaadiadda.college.gatekeeper.domain.SimulationSupport
 import com.gaadiadda.college.gatekeeper.domain.TransportKind
+import com.gaadiadda.college.gatekeeper.sync.AutoSyncEngine
+import com.gaadiadda.college.gatekeeper.sync.SyncEngineSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,8 +54,12 @@ class GatekeeperViewModel(
     private val historyStore: LocalHistoryStore? = null,
     private val cacheStore: OfflineCacheStore? = null,
     private val queueStore: OfflineQueueStore? = null,
+    private val localDao: GateVerificationDao? = null,
+    private val lookupKeyStore: SyncLookupKeyStore? = null,
+    private val syncEngine: AutoSyncEngine? = null,
     private val onScheduleSync: (() -> Unit)? = null,
     private val onSyncConfigChanged: ((baseUrl: String, gateId: String) -> Unit)? = null,
+    private val onSessionReadyForSync: ((baseUrl: String, accessToken: String) -> Unit)? = null,
     private val clockWallMs: () -> Long = { System.currentTimeMillis() },
     private val clockElapsedMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     initialBaseUrl: String = BuildConfig.API_BASE_URL,
@@ -72,13 +84,87 @@ class GatekeeperViewModel(
     private var accountId: String = ""
     private var campusId: String = ""
     private var currentCardRef: String? = null
+    private var localResolvedCardId: String? = null
+    private var localResolvedStudentId: String? = null
+    private var localResolvedAuthVersion: Long = 0L
+    private var networkAvailable: Boolean = true
     private var transientLinkUid: String? = null
 
     // Monotonic token discards stale async callbacks after cancel, mode change, logout or Next Scan.
     private var operationToken: Long = 0L
 
     init {
+        syncEngine?.let { engine ->
+            viewModelScope.launch {
+                engine.snapshot.collect { snap ->
+                    _state.update { it.copy(syncSnapshot = snap) }
+                }
+            }
+        }
         restoreSessionIfPresent()
+    }
+
+    fun onNetworkAvailabilityChanged(available: Boolean) {
+        val wasOffline = !networkAvailable
+        networkAvailable = available
+        _state.update { it.copy(apiOnline = available) }
+        if (available && wasOffline && _state.value.authenticated) {
+            triggerIncrementalSync(manual = false)
+        }
+    }
+
+    fun triggerIncrementalSync(manual: Boolean = false) {
+        val engine = syncEngine ?: run {
+            if (manual) syncOfflineQueueNow()
+            return
+        }
+        val token = accessToken ?: return
+        val snapshot = _state.value
+        if (!snapshot.authenticated) return
+        if (manual) _state.update { it.copy(syncBusy = true, syncBanner = null) }
+        viewModelScope.launch {
+            val res = engine.syncNow(
+                baseUrl = snapshot.apiBaseUrl,
+                accessToken = token,
+                operatorAccountId = accountId,
+                campusId = campusId,
+                gateId = snapshot.gateId,
+                deviceId = snapshot.deviceId,
+            )
+            when (res) {
+                is AutoSyncEngine.CycleResult.Success -> {
+                    _state.update {
+                        it.copy(
+                            syncBusy = false,
+                            apiOnline = true,
+                            historySummary = loadHistorySummary(),
+                            syncBanner = if (manual) {
+                                "Synced (${res.eventsUploaded} uploaded, ${res.changesApplied} updated)."
+                            } else {
+                                it.syncBanner
+                            },
+                        )
+                    }
+                }
+                is AutoSyncEngine.CycleResult.BusySkipped -> {
+                    if (manual) _state.update { it.copy(syncBusy = false, syncBanner = "Sync already running…") }
+                }
+                is AutoSyncEngine.CycleResult.Failure -> {
+                    if (res.authExpired && tryRefreshToken()) {
+                        triggerIncrementalSync(manual = manual)
+                        return@launch
+                    }
+                    onScheduleSync?.invoke()
+                    _state.update {
+                        it.copy(
+                            syncBusy = false,
+                            apiOnline = res.code != "NETWORK_ERROR" && it.apiOnline,
+                            syncBanner = if (manual) res.message else it.syncBanner,
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun restoreSessionIfPresent() {
@@ -191,6 +277,8 @@ class GatekeeperViewModel(
                         )
                     }
                     refreshOfflineCache(silent = true)
+                    triggerIncrementalSync(manual = false)
+                    onSessionReadyForSync?.invoke(baseUrl, data.accessToken)
                     onScheduleSync?.invoke()
                 }
                 is RepoResult.Failure -> {
@@ -214,6 +302,8 @@ class GatekeeperViewModel(
                 is RepoResult.Success -> {
                     _state.update { it.copy(apiOnline = true, errorBanner = null, cacheStatus = loadCacheSummary()) }
                     refreshOfflineCache(silent = true)
+                    triggerIncrementalSync(manual = false)
+                    onSessionReadyForSync?.invoke(baseUrl, data.accessToken)
                     onScheduleSync?.invoke()
                 }
                 is RepoResult.Failure -> {
@@ -385,14 +475,17 @@ class GatekeeperViewModel(
             return
         }
 
-        // ENTRY or EXIT resolution
+        // ENTRY or EXIT resolution (LOCAL-FIRST via encrypted Room DB when initial sync completed!)
         val op = invalidatePendingOperation()
         currentCardRef = null
+        localResolvedCardId = null
+        localResolvedStudentId = null
+        localResolvedAuthVersion = 0L
         _state.update {
             it.copy(
                 busy = true,
                 errorBanner = null,
-                statusBanner = if (simulated) "SIMULATION: Resolving card…" else "Card detected — resolving with server…",
+                statusBanner = if (simulated) "SIMULATION: Resolving card…" else "Checking local verified database…",
                 uiState = GateUiState.RESOLVING,
                 decisionDisplay = null,
                 pendingSubmission = null,
@@ -403,8 +496,86 @@ class GatekeeperViewModel(
         val baseUrl = snapshot.apiBaseUrl
         val gateId = snapshot.gateId
         val deviceId = snapshot.deviceId
+        val dao = localDao
+        val lookupKey = lookupKeyStore?.getKeyHex()
 
         viewModelScope.launch {
+            // LOCAL-FIRST PATH: zero API request per RFID scan!
+            if (!useSim && dao != null && !lookupKey.isNullOrBlank()) {
+                val meta = dao.getSyncMeta(gateId)
+                if (meta != null && meta.initialSyncComplete) {
+                    val digest = LocalGateVerifier.computeLookupDigest(lookupKey, uidHex)
+                    val card = digest?.let { dao.findCardByDigest(it) }
+                    val student = card?.let { dao.findStudentById(it.studentId) }
+                    val owned = student?.let { dao.findOwnedVehicles(it.id) }.orEmpty()
+                    val shareRows = student?.let { dao.findActiveShareRowsForStudent(it.id) }.orEmpty()
+                    val sharedVehIds = shareRows.map { it.vehicleId }.distinct()
+                    val sharedVehicles = if (sharedVehIds.isNotEmpty()) dao.findActiveVehiclesByIds(sharedVehIds) else emptyList()
+                    val allVehIds = (owned.map { it.id } + sharedVehicles.map { it.id }).distinct()
+                    val openVisits = if (allVehIds.isNotEmpty()) {
+                        dao.findOpenVisitsForVehicles(allVehIds).associateBy { it.vehicleId }
+                    } else {
+                        emptyMap()
+                    }
+                    val localRes = LocalGateVerifier.resolveCard(
+                        meta = meta,
+                        card = card,
+                        student = student,
+                        ownedVehicles = owned,
+                        sharedVehicles = sharedVehicles,
+                        activeShares = shareRows,
+                        openVisitsByVehicleId = openVisits,
+                        nowWallMs = clockWallMs(),
+                        nowElapsedMs = clockElapsedMs(),
+                    )
+                    if (op != operationToken) return@launch
+                    if (localRes.resolved && localRes.cardId != null && localRes.student != null) {
+                        localResolvedCardId = localRes.cardId
+                        localResolvedStudentId = localRes.student.id
+                        localResolvedAuthVersion = localRes.authDataVersion
+                        _state.update {
+                            it.copy(
+                                busy = false,
+                                statusBanner = if (!networkAvailable) {
+                                    "OFFLINE — Using cached verification data (age ${localRes.dataAgeSeconds ?: 0}s)."
+                                } else {
+                                    null
+                                },
+                                apiOnline = networkAvailable,
+                                uiState = GateUiState.PLATE_CHOICE,
+                                resolvedStudent = localRes.student,
+                                eligibleVehicles = localRes.eligibleVehicles,
+                                selectedVehicle = localRes.eligibleVehicles.singleOrNull(),
+                                lastScanSimulated = false,
+                            )
+                        }
+                        return@launch
+                    } else if (localRes.reasonCode != "INITIAL_SYNC_REQUIRED") {
+                        _state.update {
+                            it.copy(
+                                busy = false,
+                                statusBanner = null,
+                                uiState = GateUiState.DENIED,
+                                decisionDisplay = DecisionDisplay(
+                                    eventId = UUID.randomUUID().toString(),
+                                    direction = it.mode,
+                                    plateDisplay = "—",
+                                    decision = "DENIED",
+                                    reasonCode = localRes.reasonCode,
+                                    reasonText = ReasonMessages.describe(localRes.reasonCode),
+                                    serverTimeIso = Instant.ofEpochMilli(clockWallMs()).toString(),
+                                    simulated = false,
+                                ),
+                                decisionLabel = if (localRes.reasonCode == "CARD_UNKNOWN") "CARD NOT REGISTERED" else "CARD UNAVAILABLE",
+                                reasonCode = localRes.reasonCode,
+                            )
+                        }
+                        return@launch
+                    }
+                }
+            }
+
+            // Fallback to online server API (initial sync not finished yet, or debug simulation)
             val res = if (useSim) {
                 simulation.resolveCard(uidHex)
             } else {
@@ -518,8 +689,146 @@ class GatekeeperViewModel(
     fun confirmPhysicalPlate() {
         val snapshot = _state.value
         if (snapshot.busy || snapshot.uiState != GateUiState.CONFIRM_PHYSICAL) return
-        val cardRef = currentCardRef ?: return
         val vehicle = snapshot.selectedVehicle ?: return
+
+        // LOCAL-FIRST ATOMIC COMMIT (when resolved from encrypted Room DB)
+        val localCardId = localResolvedCardId
+        val localStudentId = localResolvedStudentId
+        val dao = localDao
+        if (!snapshot.lastScanSimulated && dao != null && localCardId != null && localStudentId != null) {
+            val op = ++operationToken
+            _state.update { it.copy(uiState = GateUiState.SUBMITTING, busy = true, errorBanner = null) }
+            viewModelScope.launch {
+                val meta = dao.getSyncMeta(snapshot.gateId)
+                // Recheck card status directly from Room immediately before committing.
+                val cardRow = dao.findCardById(localCardId)
+                val student = dao.findStudentById(localStudentId)
+                val veh = dao.findVehicleById(vehicle.id)
+                val share = dao.findShare(vehicle.id, localStudentId)
+                val openVisit = dao.findOpenVisitForVehicle(vehicle.id)
+                val nowWall = clockWallMs()
+                val nowElapsed = clockElapsedMs()
+
+                val eval = LocalGateVerifier.evaluateDecision(
+                    meta = meta,
+                    isOnline = networkAvailable,
+                    staffSessionActive = snapshot.authenticated && accountId.isNotEmpty(),
+                    direction = snapshot.mode.name,
+                    card = cardRow,
+                    student = student,
+                    vehicle = veh,
+                    share = share,
+                    openVisit = openVisit,
+                    physicalPlateConfirmed = true,
+                    nowWallMs = nowWall,
+                    nowElapsedMs = nowElapsed,
+                )
+                if (op != operationToken) return@launch
+
+                val eventId = UUID.randomUUID().toString()
+                val nowIso = Instant.ofEpochMilli(nowWall).toString()
+                val localVisitId = if (eval.allowed && snapshot.mode == GateMode.ENTRY) {
+                    UUID.randomUUID().toString()
+                } else {
+                    openVisit?.id
+                }
+                val event = PendingGateEventEntity(
+                    eventId = eventId,
+                    studentId = localStudentId,
+                    cardId = localCardId,
+                    vehicleId = vehicle.id,
+                    plateDisplay = vehicle.plateDisplay,
+                    operatorAccountId = accountId.ifEmpty { "local" },
+                    gateId = snapshot.gateId,
+                    deviceId = snapshot.deviceId,
+                    direction = snapshot.mode.name,
+                    occurredAtIso = nowIso,
+                    mode = eval.mode,
+                    authDataVersion = eval.authDataVersion,
+                    syncStatus = PendingSyncStatus.PENDING,
+                    localDecision = eval.decision,
+                    localReasonCode = eval.reasonCode,
+                    visitIdLocal = localVisitId,
+                )
+                val newVisit = if (eval.allowed && snapshot.mode == GateMode.ENTRY && localVisitId != null) {
+                    VisitEntity(
+                        id = localVisitId,
+                        vehicleId = vehicle.id,
+                        entryStudentId = localStudentId,
+                        entryGateId = snapshot.gateId,
+                        enteredAtIso = nowIso,
+                        state = "OPEN",
+                        syncVersion = eval.authDataVersion,
+                    )
+                } else null
+
+                // Persist event AND update local visit atomically BEFORE displaying success!
+                dao.commitGateEventAtomically(
+                    event = event,
+                    openVisitToCreate = newVisit,
+                    openVisitIdToClose = if (eval.allowed && snapshot.mode == GateMode.EXIT) openVisit?.id else null,
+                )
+                recordLocalHistory(
+                    LocalHistoryRecord(
+                        eventId = eventId,
+                        operatorAccountId = accountId.ifEmpty { "local" },
+                        gateId = snapshot.gateId,
+                        direction = snapshot.mode.name,
+                        plateDisplay = vehicle.plateDisplay,
+                        outcome = if (eval.allowed && eval.mode == "OFFLINE") "PROVISIONAL_${snapshot.mode.name}" else eval.decision,
+                        reasonCode = eval.reasonCode,
+                        syncState = SyncState.PENDING,
+                        occurredAtIso = nowIso,
+                        simulated = false,
+                    )
+                )
+
+                val cachedNote = if (eval.mode == "OFFLINE") {
+                    " [OFFLINE — cached data; recent locks/permissions may not be visible while disconnected.]"
+                } else {
+                    ""
+                }
+                localResolvedCardId = null
+                localResolvedStudentId = null
+                syncEngine?.refreshStatusFromDb(snapshot.gateId, accountId)
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        uiState = if (eval.allowed) {
+                            if (eval.mode == "OFFLINE") GateUiState.PROVISIONAL_ENTRY else GateUiState.AUTHORIZED
+                        } else {
+                            GateUiState.DENIED
+                        },
+                        decisionDisplay = DecisionDisplay(
+                            eventId = eventId,
+                            direction = snapshot.mode,
+                            plateDisplay = vehicle.plateDisplay,
+                            decision = eval.decision,
+                            reasonCode = eval.reasonCode,
+                            reasonText = ReasonMessages.describe(eval.reasonCode) + cachedNote,
+                            serverTimeIso = nowIso,
+                            simulated = false,
+                        ),
+                        decisionLabel = if (eval.allowed && eval.mode == "OFFLINE") {
+                            "OFFLINE ${snapshot.mode.name}"
+                        } else {
+                            eval.decision
+                        },
+                        reasonCode = eval.reasonCode,
+                        lastPlateDisplay = vehicle.plateDisplay,
+                        historySummary = loadHistorySummary(),
+                    )
+                }
+                if (networkAvailable) {
+                    triggerIncrementalSync(manual = false)
+                } else {
+                    onScheduleSync?.invoke()
+                }
+            }
+            return
+        }
+
+        val cardRef = currentCardRef ?: return
 
         // Freeze event UUID + payload ONCE per physical confirmation.
         val eventId = UUID.randomUUID().toString()
@@ -707,6 +1016,7 @@ class GatekeeperViewModel(
                             reasonCode = "STUDENT_ACTIVE",
                         )
                     }
+                    if (!useSim) triggerIncrementalSync(manual = false)
                 }
                 is RepoResult.Failure -> {
                     if (!useSim && res.authExpired) {
@@ -744,6 +1054,9 @@ class GatekeeperViewModel(
 
     private fun invalidatePendingOperation(): Long {
         currentCardRef = null
+        localResolvedCardId = null
+        localResolvedStudentId = null
+        localResolvedAuthVersion = 0L
         transientLinkUid = null
         operationToken += 1L
         return operationToken
