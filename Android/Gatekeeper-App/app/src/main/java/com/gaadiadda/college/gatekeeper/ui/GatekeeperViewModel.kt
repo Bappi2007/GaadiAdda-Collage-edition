@@ -303,13 +303,15 @@ class GatekeeperViewModel(
                     _state.update { it.copy(apiOnline = true, errorBanner = null, cacheStatus = loadCacheSummary()) }
                     refreshOfflineCache(silent = true)
                     triggerIncrementalSync(manual = false)
-                    onSessionReadyForSync?.invoke(baseUrl, data.accessToken)
+                    onSessionReadyForSync?.invoke(baseUrl, token)
                     onScheduleSync?.invoke()
                 }
                 is RepoResult.Failure -> {
                     if (res.authExpired && tryRefreshToken()) {
                         _state.update { it.copy(apiOnline = true, cacheStatus = loadCacheSummary()) }
                         refreshOfflineCache(silent = true)
+                        triggerIncrementalSync(manual = false)
+                        accessToken?.let { onSessionReadyForSync?.invoke(baseUrl, it) }
                         onScheduleSync?.invoke()
                     } else if (res.authExpired || res.httpStatus == 403) {
                         logoutInternal(res.message)
