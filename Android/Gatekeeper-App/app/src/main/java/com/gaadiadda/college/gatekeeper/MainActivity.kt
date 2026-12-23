@@ -61,10 +61,12 @@ class MainActivity : ComponentActivity() {
         val localDao = encryptedDb.gateVerificationDao()
         val lookupKeyStore = SyncLookupKeyStore(appContext)
         val repository = RealGateRepository()
+        val historyStore = LocalHistoryStore(appContext)
         val autoSyncEngine = AutoSyncEngine(
             dao = localDao,
             lookupKeyStore = lookupKeyStore,
             repository = repository,
+            historyStore = historyStore,
         )
 
         var wsClientRef: SyncWebSocketClient? = null
@@ -75,7 +77,7 @@ class MainActivity : ComponentActivity() {
                     repository = repository,
                     simulation = PlatformSimulationProvider.create(),
                     sessionStore = SecureSessionStore(appContext),
-                    historyStore = LocalHistoryStore(appContext),
+                    historyStore = historyStore,
                     cacheStore = OfflineCacheStore(appContext),
                     queueStore = OfflineQueueStore(appContext),
                     localDao = localDao,
@@ -284,7 +286,10 @@ class MainActivity : ComponentActivity() {
                         onVisitorModeChanged = { vm.setVisitorScanMode(it) },
                         onConfirmVisitorEntry = { plate, name -> vm.confirmVisitorEntry(plate, name) },
                         onConfirmVisitorExit = { plate, entryId -> vm.confirmVisitorExit(plate, entryId) },
-                        onSelectOpenVisitorForExit = { vm.selectOpenVisitorForExit(it) },
+                        onSelectOpenVisitorForExit = {
+                            vm.selectOpenVisitorForExit(it)
+                            vm.navigate(com.gaadiadda.college.gatekeeper.domain.AppScreen.PLATE_CHECK)
+                        },
                         onClearPlateCheck = { vm.clearPlateCheck() },
                         onResetNextScan = { vm.nextScan() },
                         onLogout = {

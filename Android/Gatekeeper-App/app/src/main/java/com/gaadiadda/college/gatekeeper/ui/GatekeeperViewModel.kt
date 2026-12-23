@@ -138,6 +138,8 @@ class GatekeeperViewModel(
             )
             when (res) {
                 is AutoSyncEngine.CycleResult.Success -> {
+                    refreshOpenVisitors()
+                    refreshRoomHistory()
                     _state.update {
                         it.copy(
                             syncBusy = false,
@@ -213,7 +215,30 @@ class GatekeeperViewModel(
         val dao = localDao ?: return
         viewModelScope.launch {
             val open = dao.listOpenVisitors(100)
-            _state.update { it.copy(openVisitors = open) }
+            val recent = dao.listRecentVisitors(100)
+            _state.update { it.copy(openVisitors = open, recentVisitors = recent) }
+            syncEngine?.refreshStatusFromDb(_state.value.gateId, accountId)
+        }
+    }
+
+    fun refreshRoomHistory() {
+        val dao = localDao ?: return
+        viewModelScope.launch {
+            val events = if (accountId.isNotEmpty()) {
+                dao.listEventsForOperator(accountId, _state.value.gateId, 100)
+            } else {
+                emptyList()
+            }
+            val recent = dao.listRecentVisitors(100)
+            val open = dao.listOpenVisitors(100)
+            _state.update {
+                it.copy(
+                    roomEvents = events,
+                    recentVisitors = recent,
+                    openVisitors = open,
+                )
+            }
+            syncEngine?.refreshStatusFromDb(_state.value.gateId, accountId)
         }
     }
 
@@ -538,15 +563,20 @@ class GatekeeperViewModel(
 
     fun navigate(screen: AppScreen) {
         _state.update { it.copy(screen = screen, errorBanner = null) }
-        if (screen == AppScreen.HISTORY_SYNC) {
-            _state.update {
-                it.copy(
-                    historySummary = loadHistorySummary(),
-                    cacheStatus = loadCacheSummary(),
-                )
+        when (screen) {
+            AppScreen.HISTORY_SYNC -> {
+                _state.update {
+                    it.copy(
+                        historySummary = loadHistorySummary(),
+                        cacheStatus = loadCacheSummary(),
+                    )
+                }
+                refreshRoomHistory()
             }
-        } else if (screen == AppScreen.PLATE_CHECK) {
-            refreshOpenVisitors()
+            AppScreen.HOME, AppScreen.PLATE_CHECK -> {
+                refreshOpenVisitors()
+            }
+            else -> Unit
         }
     }
 
@@ -1137,7 +1167,7 @@ class GatekeeperViewModel(
                 }
                 localResolvedCardId = null
                 localResolvedStudentId = null
-                syncEngine?.refreshStatusFromDb(snapshot.gateId, accountId)
+                refreshRoomHistory()
                 _state.update {
                     it.copy(
                         busy = false,

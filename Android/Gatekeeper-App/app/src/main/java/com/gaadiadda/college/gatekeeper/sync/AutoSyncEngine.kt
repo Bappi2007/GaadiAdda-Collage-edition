@@ -1,7 +1,9 @@
 package com.gaadiadda.college.gatekeeper.sync
 
 import com.gaadiadda.college.gatekeeper.data.GateRepository
+import com.gaadiadda.college.gatekeeper.data.LocalHistoryStore
 import com.gaadiadda.college.gatekeeper.data.SyncBatchEventDto
+import com.gaadiadda.college.gatekeeper.data.SyncState
 import com.gaadiadda.college.gatekeeper.data.SyncCardDto
 import com.gaadiadda.college.gatekeeper.data.SyncPolicyDto
 import com.gaadiadda.college.gatekeeper.data.SyncShareDto
@@ -51,6 +53,7 @@ data class SyncEngineSnapshot(
     val syncedCount: Int = 0,
     val failedCount: Int = 0,
     val conflictCount: Int = 0,
+    val pendingVisitorsCount: Int = 0,
     val cachedStudents: Int = 0,
     val cachedCards: Int = 0,
     val cachedVehicles: Int = 0,
@@ -80,6 +83,7 @@ class AutoSyncEngine(
     private val dao: GateVerificationDao,
     private val lookupKeyStore: SyncLookupKeyStore,
     private val repository: GateRepository,
+    private val historyStore: LocalHistoryStore? = null,
     private val clockWallMs: () -> Long = { System.currentTimeMillis() },
     private val clockElapsedMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
@@ -100,6 +104,7 @@ class AutoSyncEngine(
         val synced = if (operatorAccountId.isNotEmpty()) dao.countEventsByStatus(operatorAccountId, gateId, PendingSyncStatus.SYNCED) else 0
         val failed = if (operatorAccountId.isNotEmpty()) dao.countEventsByStatus(operatorAccountId, gateId, PendingSyncStatus.FAILED) else 0
         val conflict = if (operatorAccountId.isNotEmpty()) dao.countEventsByStatus(operatorAccountId, gateId, PendingSyncStatus.CONFLICT) else 0
+        val pendingVisitors = dao.countPendingVisitorSync()
         val stCount = dao.countStudents()
         val cardCount = dao.countActiveCards()
         val vehCount = dao.countActiveVehicles()
@@ -121,6 +126,7 @@ class AutoSyncEngine(
                 syncedCount = synced,
                 failedCount = failed,
                 conflictCount = conflict,
+                pendingVisitorsCount = pendingVisitors,
                 cachedStudents = stCount,
                 cachedCards = cardCount,
                 cachedVehicles = vehCount,
@@ -302,6 +308,16 @@ class AutoSyncEngine(
                             reasonCode = serverRes.reasonCode,
                             attemptAtIso = attemptIso,
                             incRetry = if (nextStatus == PendingSyncStatus.FAILED) 1 else 0,
+                        )
+                        // Keep legacy LocalHistoryStore in sync so counts never drift.
+                        historyStore?.updateSyncState(
+                            eventId = ev.eventId,
+                            syncState = when (nextStatus) {
+                                PendingSyncStatus.SYNCED -> SyncState.ACCEPTED
+                                PendingSyncStatus.CONFLICT -> SyncState.CONFLICT
+                                else -> SyncState.PENDING
+                            },
+                            reasonCode = serverRes.reasonCode,
                         )
                         totalHandled++
                     }

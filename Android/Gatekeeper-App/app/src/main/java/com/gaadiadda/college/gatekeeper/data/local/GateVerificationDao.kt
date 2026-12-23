@@ -366,6 +366,9 @@ interface GateVerificationDao {
     @Query("SELECT * FROM visitor_entries WHERE state = 'OPEN' ORDER BY enteredAtIso DESC LIMIT :limit")
     suspend fun listOpenVisitors(limit: Int = 100): List<VisitorEntryEntity>
 
+    @Query("SELECT * FROM visitor_entries ORDER BY enteredAtIso DESC LIMIT :limit")
+    suspend fun listRecentVisitors(limit: Int = 100): List<VisitorEntryEntity>
+
     @Query("SELECT * FROM visitor_entries WHERE entrySyncStatus = 'PENDING' ORDER BY enteredAtIso ASC LIMIT 50")
     suspend fun fetchPendingVisitorEntries(): List<VisitorEntryEntity>
 

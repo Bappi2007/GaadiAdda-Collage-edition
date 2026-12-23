@@ -12,6 +12,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.gaadiadda.college.gatekeeper.BuildConfig
+import com.gaadiadda.college.gatekeeper.data.LocalHistoryStore
 import com.gaadiadda.college.gatekeeper.data.RealGateRepository
 import com.gaadiadda.college.gatekeeper.data.SecureSessionStore
 import com.gaadiadda.college.gatekeeper.data.local.GaadiAddaDatabase
@@ -80,6 +81,7 @@ class OfflineSyncWorker(
             dao = db.gateVerificationDao(),
             lookupKeyStore = SyncLookupKeyStore(applicationContext),
             repository = RealGateRepository(),
+            historyStore = LocalHistoryStore(applicationContext),
         )
 
         return when (

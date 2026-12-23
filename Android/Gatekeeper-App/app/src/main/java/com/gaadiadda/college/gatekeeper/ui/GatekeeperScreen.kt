@@ -68,6 +68,7 @@ import com.gaadiadda.college.gatekeeper.ble.ReaderStatus
 import com.gaadiadda.college.gatekeeper.data.EligibleVehicle
 import com.gaadiadda.college.gatekeeper.data.MinimalStudent
 import com.gaadiadda.college.gatekeeper.data.StudentLookup
+import com.gaadiadda.college.gatekeeper.data.local.PendingGateEventEntity
 import com.gaadiadda.college.gatekeeper.data.local.VisitorEntryEntity
 import com.gaadiadda.college.gatekeeper.domain.AppScreen
 import com.gaadiadda.college.gatekeeper.domain.CacheStatusSummary
@@ -151,6 +152,8 @@ data class GatekeeperScreenModel(
     val visitorScanMode: VisitorScanMode = VisitorScanMode.ENTRY,
     val visitorBusy: Boolean = false,
     val openVisitors: List<VisitorEntryEntity> = emptyList(),
+    val recentVisitors: List<VisitorEntryEntity> = emptyList(),
+    val roomEvents: List<PendingGateEventEntity> = emptyList(),
     val plateCheckResult: PlateCheckResult? = null,
 ) {
     fun withLinkSearchFaculty(isFaculty: Boolean) = copy(
@@ -397,9 +400,14 @@ fun GatekeeperDashboardScreen(
             }
         },
         bottomBar = {
+            val livePending = if (model.syncSnapshot.initialSyncComplete || model.roomEvents.isNotEmpty() || model.openVisitors.isNotEmpty()) {
+                model.syncSnapshot.pendingCount + model.syncSnapshot.failedCount + model.syncSnapshot.pendingVisitorsCount
+            } else {
+                model.historySummary.pending
+            }
             GatekeeperBottomBar(
                 activeScreen = model.screen,
-                pendingSyncCount = model.historySummary.pending,
+                pendingSyncCount = livePending,
                 onNavigate = {
                     focus.clearFocus()
                     onNavigate(it)
@@ -442,6 +450,7 @@ fun GatekeeperDashboardScreen(
                     model = model,
                     onRefreshCache = onRefreshCache,
                     onSyncNow = onSyncNow,
+                    onSelectOpenVisitorForExit = onSelectOpenVisitorForExit,
                 )
                 AppScreen.SETTINGS -> SettingsScreen(
                     model = model,
@@ -483,6 +492,7 @@ fun GatekeeperDashboardScreen(
                     onConfirmPhysicalPlate = onConfirmPhysicalPlate,
                     onRetryPending = onRetryPending,
                     onConfirmCardLink = onConfirmCardLink,
+                    onSelectOpenVisitorForExit = onSelectOpenVisitorForExit,
                     onResetNextScan = onResetNextScan,
                 )
             }
@@ -628,6 +638,7 @@ private fun HomeGateContent(
     onConfirmPhysicalPlate: () -> Unit,
     onRetryPending: () -> Unit,
     onConfirmCardLink: () -> Unit,
+    onSelectOpenVisitorForExit: (VisitorEntryEntity) -> Unit,
     onResetNextScan: () -> Unit,
 ) {
     // 1. Live gate & connection strip
@@ -675,7 +686,11 @@ private fun HomeGateContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val totalPending = maxOf(model.historySummary.pending, model.syncSnapshot.pendingCount + model.syncSnapshot.failedCount)
+            val totalPending = if (model.syncSnapshot.initialSyncComplete || model.roomEvents.isNotEmpty() || model.openVisitors.isNotEmpty()) {
+                model.syncSnapshot.pendingCount + model.syncSnapshot.failedCount + model.syncSnapshot.pendingVisitorsCount
+            } else {
+                model.historySummary.pending
+            }
             StatusPill(
                 label = readerLabel,
                 tone = when {
@@ -866,6 +881,11 @@ private fun HomeGateContent(
                     model = model,
                     onConnectReader = onConnectReader,
                 )
+                VisitorsInsideHomeCard(
+                    openVisitors = model.openVisitors,
+                    onOpenVisitorScanner = { onNavigate(AppScreen.PLATE_CHECK) },
+                    onSelectOpenVisitorForExit = onSelectOpenVisitorForExit,
+                )
             }
         }
     }
@@ -1004,6 +1024,82 @@ private fun ReadyToScanCard(
                     loading = readerConnecting,
                     iconRes = R.drawable.ic_nav_reader,
                     onClick = onConnectReader,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VisitorsInsideHomeCard(
+    openVisitors: List<VisitorEntryEntity>,
+    onOpenVisitorScanner: () -> Unit,
+    onSelectOpenVisitorForExit: (VisitorEntryEntity) -> Unit,
+) {
+    BrandCard(secondarySurface = true, spacing = GaadiAddaSpacing.Sm) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Visitors Inside (${openVisitors.size})",
+                style = MaterialTheme.typography.titleMedium,
+                color = GaadiAddaColors.Navy,
+            )
+            StatusPill(
+                label = if (openVisitors.isEmpty()) "CLEAR" else "OPEN",
+                tone = if (openVisitors.isEmpty()) PillTone.OUTLINED_LIGHT else PillTone.ORANGE_ACCENT,
+                iconRes = R.drawable.ic_nav_camera,
+                modifier = Modifier.clickable { onOpenVisitorScanner() },
+            )
+        }
+        if (openVisitors.isEmpty()) {
+            Text(
+                text = "No visitor vehicles currently inside campus.",
+                style = MaterialTheme.typography.bodySmall,
+                color = GaadiAddaColors.Navy,
+            )
+        } else {
+            openVisitors.take(5).forEach { v ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectOpenVisitorForExit(v) },
+                    color = GaadiAddaColors.White,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, GaadiAddaColors.Navy),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(GaadiAddaSpacing.Md),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PlateDisplayBadge(
+                                plate = v.plateDisplay,
+                                large = false,
+                                modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+                            )
+                            StatusPill(
+                                label = if (v.entrySyncStatus == "PENDING") "PENDING SYNC" else "TAP TO EXIT",
+                                tone = if (v.entrySyncStatus == "PENDING") PillTone.ORANGE_ACCENT else PillTone.OUTLINED_LIGHT,
+                            )
+                        }
+                        DetailRow("Visitor", v.visitorName)
+                        DetailRow("Entered", formatIst(v.enteredAtIso))
+                    }
+                }
+            }
+            if (openVisitors.size > 5) {
+                SecondaryOutlinedButton(
+                    text = "View All ${openVisitors.size} Visitors",
+                    height = 44.dp,
+                    onClick = onOpenVisitorScanner,
                 )
             }
         }
@@ -1770,12 +1866,12 @@ private fun HistorySyncScreen(
     model: GatekeeperScreenModel,
     onRefreshCache: () -> Unit,
     onSyncNow: () -> Unit,
+    onSelectOpenVisitorForExit: (VisitorEntryEntity) -> Unit = {},
 ) {
-    val s = model.historySummary
-    val c = model.cacheStatus
     val sy = model.syncSnapshot
+    val totalPending = sy.pendingCount + sy.failedCount + sy.pendingVisitorsCount
 
-    // Offline-First Incremental Sync Engine status card (strict 4-colour palette)
+    // Single authoritative Local-First Sync Engine card (strict 4-colour palette)
     BrandCard(highlighted = !sy.initialSyncComplete || sy.conflictCount > 0 || sy.failedCount > 0, spacing = GaadiAddaSpacing.Sm) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1820,137 +1916,18 @@ private fun HistorySyncScreen(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm)) {
             MetricTile("Failed", sy.failedCount.toString(), highlighted = sy.failedCount > 0, modifier = Modifier.weight(1f))
             MetricTile("Conflict", sy.conflictCount.toString(), highlighted = sy.conflictCount > 0, modifier = Modifier.weight(1f))
+            MetricTile("Visitors", sy.pendingVisitorsCount.toString(), highlighted = sy.pendingVisitorsCount > 0, modifier = Modifier.weight(1f))
+        }
+        if (!model.syncBanner.isNullOrBlank()) {
+            BannerCard(title = model.syncBanner, iconRes = R.drawable.ic_status_sync, highlighted = false)
         }
         if (!sy.lastError.isNullOrBlank()) {
             BannerCard(title = "Last Sync Error", body = sy.lastError, iconRes = R.drawable.ic_status_alert, highlighted = true)
         }
-        AccentActionButton(
-            text = if (sy.syncing || model.syncBusy) "Synchronizing…" else "Sync Now",
-            loading = sy.syncing || model.syncBusy,
-            enabled = !model.busy,
-            iconRes = R.drawable.ic_status_sync,
-            height = 48.dp,
-            onClick = onSyncNow,
-        )
-    }
-
-    // Offline cache snapshot card
-    BrandCard(highlighted = !c.isFresh, spacing = GaadiAddaSpacing.Sm) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Offline Cache",
-                style = MaterialTheme.typography.titleLarge,
-                color = GaadiAddaColors.Navy,
-            )
-            StatusPill(
-                label = c.statusLabel,
-                tone = if (c.isFresh) PillTone.NAVY_SOLID else PillTone.ORANGE_ACCENT,
-                iconRes = if (c.isFresh) R.drawable.ic_status_check else R.drawable.ic_status_clock,
-            )
-        }
-
-        if (!c.revision.isNullOrBlank()) {
-            DetailRow("Revision", c.revision)
-            DetailRow("Cached Vehicles", "${c.vehicleCount} (TTL ${c.ttlSeconds}s)")
-        } else {
-            DetailRow("Cached Vehicles", "${c.vehicleCount}")
-        }
-        if (!c.generatedAtIso.isNullOrBlank()) {
-            DetailRow("Generated", formatIst(c.generatedAtIso))
-        }
-        if (!c.expiresAtIso.isNullOrBlank()) {
-            DetailRow("Expires", formatIst(c.expiresAtIso))
-        }
-        Text(
-            text = c.message,
-            style = MaterialTheme.typography.bodySmall,
-            color = GaadiAddaColors.Navy,
-        )
-        Text(
-            text = "Current /api/v1/gate/cache stores encrypted vehicle states only (no raw UIDs or card/share digests). Offline card verification stays blocked until the server supplies keyed card/share references.",
-            style = MaterialTheme.typography.bodySmall,
-            color = GaadiAddaColors.Navy,
-        )
-        PrimaryActionButton(
-            text = if (model.syncBusy) "Refreshing…" else "Refresh Offline Cache",
-            loading = model.syncBusy,
-            enabled = !model.busy,
-            iconRes = R.drawable.ic_status_sync,
-            height = 48.dp,
-            onClick = onRefreshCache,
-        )
-    }
-
-    // Cloud sync queue metrics card
-    BrandCard(spacing = GaadiAddaSpacing.Sm) {
-        Text(
-            text = "Cloud Sync Queue",
-            style = MaterialTheme.typography.titleLarge,
-            color = GaadiAddaColors.Navy,
-        )
-        Text(
-            text = "Operator scope: ${model.staffLogin}. Pending events survive restart and logout without exposing records to other staff.",
-            style = MaterialTheme.typography.bodySmall,
-            color = GaadiAddaColors.Navy,
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
-        ) {
-            MetricTile(
-                label = "Pending",
-                value = s.pending.toString(),
-                highlighted = s.pending > 0,
-                modifier = Modifier.weight(1f),
-            )
-            MetricTile(
-                label = "In Review",
-                value = s.awaitingReview.toString(),
-                modifier = Modifier.weight(1f),
-            )
-            MetricTile(
-                label = "Accepted",
-                value = s.accepted.toString(),
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
-        ) {
-            MetricTile(
-                label = "Conflicted",
-                value = s.conflicted.toString(),
-                highlighted = s.conflicted > 0,
-                modifier = Modifier.weight(1f),
-            )
-            MetricTile(
-                label = "Rejected",
-                value = s.rejected.toString(),
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        if (!s.oldestPendingIso.isNullOrBlank()) {
-            DetailRow("Oldest Pending", formatIst(s.oldestPendingIso))
-        }
-        if (!model.syncBanner.isNullOrBlank()) {
-            BannerCard(
-                title = model.syncBanner,
-                iconRes = R.drawable.ic_status_sync,
-                highlighted = false,
-            )
-        }
-
-        if (s.pending > 0) {
+        if (totalPending > 0) {
             AccentActionButton(
-                text = if (model.syncBusy) "Syncing…" else "Sync Now (${s.pending} Pending)",
-                loading = model.syncBusy,
+                text = if (sy.syncing || model.syncBusy) "Synchronizing…" else "Sync Now ($totalPending Pending)",
+                loading = sy.syncing || model.syncBusy,
                 enabled = !model.busy,
                 iconRes = R.drawable.ic_status_sync,
                 height = 50.dp,
@@ -1958,31 +1935,93 @@ private fun HistorySyncScreen(
             )
         } else {
             PrimaryActionButton(
-                text = if (model.syncBusy) "Syncing…" else "Sync Now",
-                loading = model.syncBusy,
+                text = if (sy.syncing || model.syncBusy) "Synchronizing…" else "Sync Now",
+                loading = sy.syncing || model.syncBusy,
                 enabled = !model.busy,
                 iconRes = R.drawable.ic_status_sync,
                 height = 48.dp,
                 onClick = onSyncNow,
             )
         }
+    }
 
+    // Conflict details highlighted up front when present
+    val conflicts = model.roomEvents.filter { it.syncStatus == "CONFLICT" || it.syncStatus == "FAILED" }
+    if (conflicts.isNotEmpty()) {
         BannerCard(
-            title = "Option D Exit Safety",
-            body = "Manual offline exit exceptions are DISABLED. No cached exit approval, override, or local PIN.",
-            iconRes = R.drawable.ic_status_lock,
-            highlighted = false,
+            title = "Sync Issues (${conflicts.size})",
+            body = conflicts.joinToString("\n") { ev ->
+                "${ev.direction} ${ev.plateDisplay}: ${ev.syncStatus} (${ev.lastReasonCode ?: ev.localReasonCode})"
+            },
+            iconRes = R.drawable.ic_status_alert,
+            highlighted = true,
         )
     }
 
+    // Visitor Entries & Exits section (OCR manual non-student logs)
     Text(
-        text = "Recent Device Activity (${s.items.size})",
+        text = "Visitor Entries & Exits (${model.recentVisitors.size})",
+        style = MaterialTheme.typography.titleMedium,
+        color = GaadiAddaColors.Navy,
+        modifier = Modifier.padding(top = GaadiAddaSpacing.Xs),
+    )
+    if (model.recentVisitors.isEmpty()) {
+        BrandCard(secondarySurface = true, padding = GaadiAddaSpacing.Md) {
+            Text(
+                text = "No visitor entries recorded on this device yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = GaadiAddaColors.Navy,
+            )
+        }
+    } else {
+        model.recentVisitors.forEach { v ->
+            val isOpen = v.state == "OPEN"
+            val syncPending = v.entrySyncStatus == "PENDING" || (v.state == "CLOSED" && v.exitSyncStatus == "PENDING")
+            BrandCard(
+                highlighted = syncPending,
+                padding = GaadiAddaSpacing.Md,
+                spacing = GaadiAddaSpacing.Sm,
+                modifier = if (isOpen) Modifier.clickable { onSelectOpenVisitorForExit(v) } else Modifier,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlateDisplayBadge(
+                        plate = v.plateDisplay,
+                        large = false,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StatusPill(
+                            label = if (isOpen) "OPEN" else "CLOSED",
+                            tone = if (isOpen) PillTone.ORANGE_ACCENT else PillTone.OUTLINED_LIGHT,
+                        )
+                        StatusPill(
+                            label = if (syncPending) "PENDING" else if (v.entrySyncStatus == "CONFLICT" || v.exitSyncStatus == "CONFLICT") "CONFLICT" else "SYNCED",
+                            tone = if (syncPending) PillTone.ORANGE_ACCENT else PillTone.NAVY_SOLID,
+                        )
+                    }
+                }
+                DetailRow("Visitor Name", v.visitorName)
+                DetailRow("Entered", formatIst(v.enteredAtIso))
+                if (!v.exitedAtIso.isNullOrBlank()) {
+                    DetailRow("Exited", formatIst(v.exitedAtIso))
+                }
+            }
+        }
+    }
+
+    // Student & Faculty Gate Activity directly from Room pending_gate_events (authoritative!)
+    Text(
+        text = "Student & Faculty Gate Activity (${model.roomEvents.size})",
         style = MaterialTheme.typography.titleMedium,
         color = GaadiAddaColors.Navy,
         modifier = Modifier.padding(top = GaadiAddaSpacing.Xs),
     )
 
-    if (s.items.isEmpty()) {
+    if (model.roomEvents.isEmpty()) {
         BrandCard(secondarySurface = true, padding = GaadiAddaSpacing.Xl) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -2000,7 +2039,7 @@ private fun HistorySyncScreen(
                     color = GaadiAddaColors.Navy,
                 )
                 Text(
-                    text = "Gate decisions and offline provisional entries recorded on this device will appear here.",
+                    text = "Student and faculty gate decisions recorded on this device will appear here.",
                     style = MaterialTheme.typography.bodySmall,
                     color = GaadiAddaColors.Navy,
                     textAlign = TextAlign.Center,
@@ -2008,32 +2047,29 @@ private fun HistorySyncScreen(
             }
         }
     } else {
-        s.items.forEach { rec ->
-            BrandCard(padding = GaadiAddaSpacing.Md, spacing = GaadiAddaSpacing.Sm) {
+        model.roomEvents.forEach { ev ->
+            val isIssue = ev.syncStatus in setOf("PENDING", "FAILED", "CONFLICT")
+            BrandCard(highlighted = ev.syncStatus in setOf("CONFLICT", "FAILED"), padding = GaadiAddaSpacing.Md, spacing = GaadiAddaSpacing.Sm) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PlateDisplayBadge(
-                        plate = rec.plateDisplay,
+                        plate = ev.plateDisplay,
                         large = false,
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .padding(end = 8.dp),
                     )
                     StatusPill(
-                        label = rec.syncState.name.replace("_", " "),
-                        tone = if (rec.syncState.name in setOf("PENDING", "CONFLICT")) {
-                            PillTone.ORANGE_ACCENT
-                        } else {
-                            PillTone.OUTLINED_LIGHT
-                        },
+                        label = ev.syncStatus,
+                        tone = if (isIssue) PillTone.ORANGE_ACCENT else PillTone.OUTLINED_LIGHT,
                     )
                 }
-                DetailRow("Action / Outcome", "${rec.direction} • ${rec.outcome}")
-                DetailRow("Reason", rec.reasonCode, maxLines = 2)
-                DetailRow("Time", formatIst(rec.occurredAtIso))
+                DetailRow("Action / Decision", "${ev.direction} • ${ev.localDecision} (${ev.mode})")
+                DetailRow("Reason", ev.lastReasonCode ?: ev.localReasonCode, maxLines = 2)
+                DetailRow("Time", formatIst(ev.occurredAtIso))
             }
         }
     }
