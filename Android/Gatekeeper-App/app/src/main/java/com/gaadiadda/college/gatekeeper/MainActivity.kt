@@ -280,6 +280,8 @@ class MainActivity : ComponentActivity() {
                         onUpdateSettings = { url, gate, dev -> vm.updateSettings(url, gate, dev) },
                         onRefreshCache = { vm.refreshOfflineCache(silent = false) },
                         onSyncNow = { vm.triggerIncrementalSync(manual = true) },
+                        onCheckPlate = { vm.checkScannedPlate(it) },
+                        onClearPlateCheck = { vm.clearPlateCheck() },
                         onResetNextScan = { vm.nextScan() },
                         onLogout = {
                             connectAttempt = 0

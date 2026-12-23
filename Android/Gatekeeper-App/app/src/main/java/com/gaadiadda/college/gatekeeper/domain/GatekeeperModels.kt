@@ -9,7 +9,32 @@ enum class AppScreen {
     READER,
     HISTORY_SYNC,
     SETTINGS,
+    PLATE_CHECK,
 }
+
+enum class PlateCheckStatus {
+    MATCHED_AUTHORIZED,
+    UNREGISTERED_VISITOR,
+    INVALID_FORMAT,
+    INITIAL_SYNC_REQUIRED,
+}
+
+/**
+ * Read-only screening result from offline CameraX + ML Kit plate OCR (or manual correction).
+ * OCR NEVER authorizes entry or exit; RFID verification and server rules remain mandatory.
+ */
+data class PlateCheckResult(
+    val status: PlateCheckStatus,
+    val plateDisplay: String,
+    val plateNormalized: String,
+    val vehicleType: String? = null,
+    val vehicleStatus: String? = null,
+    val exitLocked: Boolean = false,
+    val hasOpenVisit: Boolean = false,
+    val seriesType: String? = null,
+    val ocrCorrected: Boolean = false,
+    val message: String,
+)
 
 enum class TransportKind(val label: String) {
     BLE_ESP32("ESP32 BLE GATT (v1)"),

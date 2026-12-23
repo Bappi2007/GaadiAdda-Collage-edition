@@ -61,6 +61,9 @@ interface GateVerificationDao {
     @Query("SELECT * FROM vehicles WHERE id = :vehicleId AND deletedAtIso IS NULL LIMIT 1")
     suspend fun findVehicleById(vehicleId: String): VehicleEntity?
 
+    @Query("SELECT * FROM vehicles WHERE plateNormalized = :plateNormalized AND deletedAtIso IS NULL LIMIT 1")
+    suspend fun findVehicleByNormalizedPlate(plateNormalized: String): VehicleEntity?
+
     @Query("SELECT * FROM vehicles WHERE id IN (:vehicleIds) AND status = 'ACTIVE' AND deletedAtIso IS NULL")
     suspend fun findActiveVehiclesByIds(vehicleIds: List<String>): List<VehicleEntity>
 

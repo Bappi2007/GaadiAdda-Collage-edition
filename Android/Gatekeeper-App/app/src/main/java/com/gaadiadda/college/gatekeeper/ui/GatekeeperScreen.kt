@@ -75,6 +75,7 @@ import com.gaadiadda.college.gatekeeper.domain.GateMode
 import com.gaadiadda.college.gatekeeper.domain.GateUiState
 import com.gaadiadda.college.gatekeeper.domain.HistorySummary
 import com.gaadiadda.college.gatekeeper.domain.PendingDecisionSubmission
+import com.gaadiadda.college.gatekeeper.domain.PlateCheckResult
 import com.gaadiadda.college.gatekeeper.domain.SimScenario
 import com.gaadiadda.college.gatekeeper.domain.TransportKind
 import com.gaadiadda.college.gatekeeper.sync.SyncEngineSnapshot
@@ -144,6 +145,8 @@ data class GatekeeperScreenModel(
     val syncBusy: Boolean = false,
     val syncBanner: String? = null,
     val syncSnapshot: SyncEngineSnapshot = SyncEngineSnapshot(),
+    // Read-only offline plate OCR screening result (NEVER authorizes gate access)
+    val plateCheckResult: PlateCheckResult? = null,
 ) {
     fun withLinkSearchFaculty(isFaculty: Boolean) = copy(
         linkSearchFaculty = isFaculty,
@@ -337,6 +340,8 @@ fun GatekeeperDashboardScreen(
     onUpdateSettings: (baseUrl: String, gateId: String, deviceId: String) -> Unit,
     onRefreshCache: () -> Unit = {},
     onSyncNow: () -> Unit = {},
+    onCheckPlate: (String) -> Unit = {},
+    onClearPlateCheck: () -> Unit = {},
     onResetNextScan: () -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -432,6 +437,15 @@ fun GatekeeperDashboardScreen(
                 AppScreen.SETTINGS -> SettingsScreen(
                     model = model,
                     onSave = onUpdateSettings,
+                )
+                AppScreen.PLATE_CHECK -> PlateScannerScreen(
+                    result = model.plateCheckResult,
+                    onCheckPlate = onCheckPlate,
+                    onClearResult = onClearPlateCheck,
+                    onBackToHome = {
+                        onClearPlateCheck()
+                        onNavigate(AppScreen.HOME)
+                    },
                 )
                 AppScreen.HOME -> HomeGateContent(
                     model = model,
@@ -754,6 +768,15 @@ private fun HomeGateContent(
             modifier = Modifier.weight(1f),
         )
     }
+
+    // Secondary offline plate screening action (non-student / visitor lookup — NEVER authorizes entry/exit)
+    SecondaryOutlinedButton(
+        text = "Plate Check (Visitor / Lookup)",
+        iconRes = R.drawable.ic_nav_camera,
+        enabled = !model.busy,
+        height = 46.dp,
+        onClick = { onNavigate(AppScreen.PLATE_CHECK) },
+    )
 
     // 4. Active workflow area
     if (model.mode == GateMode.LINK && model.uiState !in setOf(GateUiState.AUTHORIZED, GateUiState.DENIED)) {

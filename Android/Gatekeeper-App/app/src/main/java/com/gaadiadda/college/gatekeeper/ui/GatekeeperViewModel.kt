@@ -29,9 +29,12 @@ import com.gaadiadda.college.gatekeeper.domain.DecisionDisplay
 import com.gaadiadda.college.gatekeeper.domain.GateMode
 import com.gaadiadda.college.gatekeeper.domain.GateUiState
 import com.gaadiadda.college.gatekeeper.domain.HistorySummary
+import com.gaadiadda.college.gatekeeper.domain.IndianPlateParser
 import com.gaadiadda.college.gatekeeper.domain.LocalGateVerifier
 import com.gaadiadda.college.gatekeeper.domain.OfflinePolicy
 import com.gaadiadda.college.gatekeeper.domain.PendingDecisionSubmission
+import com.gaadiadda.college.gatekeeper.domain.PlateCheckResult
+import com.gaadiadda.college.gatekeeper.domain.PlateCheckStatus
 import com.gaadiadda.college.gatekeeper.domain.ReasonMessages
 import com.gaadiadda.college.gatekeeper.domain.RepoResult
 import com.gaadiadda.college.gatekeeper.domain.SimScenario
@@ -191,6 +194,132 @@ class GatekeeperViewModel(
 
     fun updateReaderStatus(status: ReaderStatus) {
         _state.update { it.copy(readerStatus = status) }
+    }
+
+    /**
+     * Read-only offline plate lookup for non-student/visitor screening and visual verification.
+     * NEVER authorizes entry/exit, NEVER creates a visit, and NEVER persists any image.
+     */
+    fun checkScannedPlate(rawPlate: String) {
+        val parsed = IndianPlateParser.normalizeManual(rawPlate)
+        if (parsed == null) {
+            _state.update {
+                it.copy(
+                    plateCheckResult = PlateCheckResult(
+                        status = PlateCheckStatus.INVALID_FORMAT,
+                        plateDisplay = rawPlate.trim().uppercase(),
+                        plateNormalized = "",
+                        message = "Not a valid Indian vehicle registration number. Expected format e.g. MH 12 AB 1234 or 22 BH 1234 AA. Please correct and retry.",
+                    )
+                )
+            }
+            return
+        }
+
+        val snapshot = _state.value
+        val dao = localDao
+        viewModelScope.launch {
+            if (snapshot.simulationEnabled && simulation.isAvailable) {
+                val simMatch = parsed.plateNormalized in setOf("TESTA", "TESTB", "MH12AB1234")
+                _state.update {
+                    it.copy(
+                        plateCheckResult = if (simMatch) {
+                            PlateCheckResult(
+                                status = PlateCheckStatus.MATCHED_AUTHORIZED,
+                                plateDisplay = parsed.plateDisplay,
+                                plateNormalized = parsed.plateNormalized,
+                                vehicleType = "SIMULATED",
+                                vehicleStatus = "ACTIVE",
+                                exitLocked = false,
+                                hasOpenVisit = false,
+                                seriesType = parsed.seriesType,
+                                message = "[SIMULATION] Registered vehicle found. OCR cannot authorize entry or exit — require college RFID card.",
+                            )
+                        } else {
+                            PlateCheckResult(
+                                status = PlateCheckStatus.UNREGISTERED_VISITOR,
+                                plateDisplay = parsed.plateDisplay,
+                                plateNormalized = parsed.plateNormalized,
+                                seriesType = parsed.seriesType,
+                                message = "[SIMULATION] Unregistered / visitor vehicle. OCR cannot authorize entry or exit — direct to campus security desk.",
+                            )
+                        }
+                    )
+                }
+                return@launch
+            }
+
+            if (dao == null) {
+                _state.update {
+                    it.copy(
+                        plateCheckResult = PlateCheckResult(
+                            status = PlateCheckStatus.INITIAL_SYNC_REQUIRED,
+                            plateDisplay = parsed.plateDisplay,
+                            plateNormalized = parsed.plateNormalized,
+                            seriesType = parsed.seriesType,
+                            message = "Local database unavailable. Connect and complete initial sync before checking plates offline.",
+                        )
+                    )
+                }
+                return@launch
+            }
+
+            val meta = dao.getSyncMeta(snapshot.gateId)
+            if (meta == null || !meta.initialSyncComplete) {
+                _state.update {
+                    it.copy(
+                        plateCheckResult = PlateCheckResult(
+                            status = PlateCheckStatus.INITIAL_SYNC_REQUIRED,
+                            plateDisplay = parsed.plateDisplay,
+                            plateNormalized = parsed.plateNormalized,
+                            seriesType = parsed.seriesType,
+                            message = "Initial sync has not completed yet. Complete sync while online to screen plates against authorized vehicles.",
+                        )
+                    )
+                }
+                return@launch
+            }
+
+            val vehicle = dao.findVehicleByNormalizedPlate(parsed.plateNormalized)
+            if (vehicle == null) {
+                _state.update {
+                    it.copy(
+                        plateCheckResult = PlateCheckResult(
+                            status = PlateCheckStatus.UNREGISTERED_VISITOR,
+                            plateDisplay = parsed.plateDisplay,
+                            plateNormalized = parsed.plateNormalized,
+                            seriesType = parsed.seriesType,
+                            message = "Not found in authorized local database (Non-student / Visitor). OCR cannot authorize entry or exit — follow campus visitor/security procedure.",
+                        )
+                    )
+                }
+            } else {
+                val openVisit = dao.findOpenVisitForVehicle(vehicle.id)
+                _state.update {
+                    it.copy(
+                        plateCheckResult = PlateCheckResult(
+                            status = PlateCheckStatus.MATCHED_AUTHORIZED,
+                            plateDisplay = vehicle.plateDisplay,
+                            plateNormalized = vehicle.plateNormalized,
+                            vehicleType = vehicle.type,
+                            vehicleStatus = vehicle.status,
+                            exitLocked = vehicle.exitLocked,
+                            hasOpenVisit = openVisit != null,
+                            seriesType = parsed.seriesType,
+                            message = if (vehicle.exitLocked) {
+                                "Registered vehicle is EXIT LOCKED (no exit even for owner). OCR cannot authorize entry or exit — ask driver to tap college RFID card."
+                            } else {
+                                "Registered vehicle found. OCR cannot authorize entry or exit — ask the driver to tap their college RFID card."
+                            },
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearPlateCheck() {
+        _state.update { it.copy(plateCheckResult = null) }
     }
 
     fun navigate(screen: AppScreen) {
