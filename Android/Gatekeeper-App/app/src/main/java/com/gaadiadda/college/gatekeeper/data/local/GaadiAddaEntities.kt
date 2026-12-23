@@ -186,3 +186,38 @@ data class PendingGateEventEntity(
     val localReasonCode: String,
     val visitIdLocal: String? = null,
 )
+
+/**
+ * Separate offline-first manual visitor / non-student entry & exit table.
+ * NEVER stores vehicle images and NEVER bypasses student/faculty RFID or exit locks.
+ */
+@Entity(
+    tableName = "visitor_entries",
+    indices = [
+        Index(value = ["plateNormalized", "state"]),
+        Index(value = ["entrySyncStatus"]),
+        Index(value = ["exitSyncStatus"]),
+        Index(value = ["enteredAtIso"]),
+    ],
+)
+data class VisitorEntryEntity(
+    @PrimaryKey val id: String,
+    val entryEventId: String,
+    val exitEventId: String? = null,
+    val plateDisplay: String,
+    val plateNormalized: String,
+    val visitorName: String,
+    val state: String = "OPEN", // OPEN | CLOSED
+    val entryGateId: String,
+    val entryDeviceId: String,
+    val entryOperatorId: String,
+    val enteredAtIso: String,
+    val exitGateId: String? = null,
+    val exitDeviceId: String? = null,
+    val exitOperatorId: String? = null,
+    val exitedAtIso: String? = null,
+    val source: String = "ONLINE", // ONLINE | OFFLINE
+    val entrySyncStatus: String = PendingSyncStatus.PENDING, // PENDING | SYNCED | CONFLICT
+    val exitSyncStatus: String = PendingSyncStatus.SYNCED,
+    val lastReasonCode: String? = null,
+)

@@ -68,6 +68,7 @@ import com.gaadiadda.college.gatekeeper.ble.ReaderStatus
 import com.gaadiadda.college.gatekeeper.data.EligibleVehicle
 import com.gaadiadda.college.gatekeeper.data.MinimalStudent
 import com.gaadiadda.college.gatekeeper.data.StudentLookup
+import com.gaadiadda.college.gatekeeper.data.local.VisitorEntryEntity
 import com.gaadiadda.college.gatekeeper.domain.AppScreen
 import com.gaadiadda.college.gatekeeper.domain.CacheStatusSummary
 import com.gaadiadda.college.gatekeeper.domain.DecisionDisplay
@@ -78,6 +79,7 @@ import com.gaadiadda.college.gatekeeper.domain.PendingDecisionSubmission
 import com.gaadiadda.college.gatekeeper.domain.PlateCheckResult
 import com.gaadiadda.college.gatekeeper.domain.SimScenario
 import com.gaadiadda.college.gatekeeper.domain.TransportKind
+import com.gaadiadda.college.gatekeeper.domain.VisitorScanMode
 import com.gaadiadda.college.gatekeeper.sync.SyncEngineSnapshot
 import com.gaadiadda.college.gatekeeper.ui.components.AccentActionButton
 import com.gaadiadda.college.gatekeeper.ui.components.BannerCard
@@ -145,7 +147,10 @@ data class GatekeeperScreenModel(
     val syncBusy: Boolean = false,
     val syncBanner: String? = null,
     val syncSnapshot: SyncEngineSnapshot = SyncEngineSnapshot(),
-    // Read-only offline plate OCR screening result (NEVER authorizes gate access)
+    // Manual non-student/visitor OCR entry & exit state
+    val visitorScanMode: VisitorScanMode = VisitorScanMode.ENTRY,
+    val visitorBusy: Boolean = false,
+    val openVisitors: List<VisitorEntryEntity> = emptyList(),
     val plateCheckResult: PlateCheckResult? = null,
 ) {
     fun withLinkSearchFaculty(isFaculty: Boolean) = copy(
@@ -341,6 +346,10 @@ fun GatekeeperDashboardScreen(
     onRefreshCache: () -> Unit = {},
     onSyncNow: () -> Unit = {},
     onCheckPlate: (String) -> Unit = {},
+    onVisitorModeChanged: (VisitorScanMode) -> Unit = {},
+    onConfirmVisitorEntry: (plate: String, visitorName: String) -> Unit = { _, _ -> },
+    onConfirmVisitorExit: (plate: String, entryId: String?) -> Unit = { _, _ -> },
+    onSelectOpenVisitorForExit: (VisitorEntryEntity) -> Unit = {},
     onClearPlateCheck: () -> Unit = {},
     onResetNextScan: () -> Unit,
     onLogout: () -> Unit,
@@ -439,8 +448,15 @@ fun GatekeeperDashboardScreen(
                     onSave = onUpdateSettings,
                 )
                 AppScreen.PLATE_CHECK -> PlateScannerScreen(
+                    mode = model.visitorScanMode,
                     result = model.plateCheckResult,
+                    openVisitors = model.openVisitors,
+                    busy = model.visitorBusy,
+                    onModeChanged = onVisitorModeChanged,
                     onCheckPlate = onCheckPlate,
+                    onConfirmVisitorEntry = onConfirmVisitorEntry,
+                    onConfirmVisitorExit = onConfirmVisitorExit,
+                    onSelectOpenVisitorForExit = onSelectOpenVisitorForExit,
                     onClearResult = onClearPlateCheck,
                     onBackToHome = {
                         onClearPlateCheck()
@@ -769,9 +785,9 @@ private fun HomeGateContent(
         )
     }
 
-    // Secondary offline plate screening action (non-student / visitor lookup — NEVER authorizes entry/exit)
+    // Secondary manual visitor OCR Entry / Exit workflow (separate from student/faculty RFID)
     SecondaryOutlinedButton(
-        text = "Plate Check (Visitor / Lookup)",
+        text = "Visitor Entry / Exit (OCR)",
         iconRes = R.drawable.ic_nav_camera,
         enabled = !model.busy,
         height = 46.dp,

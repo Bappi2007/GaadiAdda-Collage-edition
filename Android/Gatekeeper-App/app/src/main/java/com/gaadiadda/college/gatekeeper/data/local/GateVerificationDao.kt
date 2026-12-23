@@ -351,4 +351,61 @@ interface GateVerificationDao {
         clearVisits()
         clearSyncMeta()
     }
+
+    // --- Manual Non-Student / Visitor OCR Entries (Separate from Student/Faculty RFID visits) ---
+    @Query(
+        """
+        SELECT * FROM visitor_entries
+        WHERE plateNormalized = :plateNormalized AND state = 'OPEN'
+        ORDER BY enteredAtIso DESC
+        LIMIT 1
+        """
+    )
+    suspend fun findOpenVisitorByPlate(plateNormalized: String): VisitorEntryEntity?
+
+    @Query("SELECT * FROM visitor_entries WHERE state = 'OPEN' ORDER BY enteredAtIso DESC LIMIT :limit")
+    suspend fun listOpenVisitors(limit: Int = 100): List<VisitorEntryEntity>
+
+    @Query("SELECT * FROM visitor_entries WHERE entrySyncStatus = 'PENDING' ORDER BY enteredAtIso ASC LIMIT 50")
+    suspend fun fetchPendingVisitorEntries(): List<VisitorEntryEntity>
+
+    @Query("SELECT * FROM visitor_entries WHERE state = 'CLOSED' AND exitEventId IS NOT NULL AND exitSyncStatus = 'PENDING' ORDER BY exitedAtIso ASC LIMIT 50")
+    suspend fun fetchPendingVisitorExits(): List<VisitorEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertVisitorEntry(entry: VisitorEntryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertVisitorEntries(entries: List<VisitorEntryEntity>)
+
+    @Query(
+        """
+        UPDATE visitor_entries
+        SET state = 'CLOSED',
+            exitEventId = :exitEventId,
+            exitGateId = :exitGateId,
+            exitDeviceId = :exitDeviceId,
+            exitOperatorId = :exitOperatorId,
+            exitedAtIso = :exitedAtIso,
+            exitSyncStatus = 'PENDING'
+        WHERE id = :id AND state = 'OPEN'
+        """
+    )
+    suspend fun closeVisitorEntryLocally(
+        id: String,
+        exitEventId: String,
+        exitGateId: String,
+        exitDeviceId: String,
+        exitOperatorId: String,
+        exitedAtIso: String,
+    ): Int
+
+    @Query("UPDATE visitor_entries SET entrySyncStatus = :status, lastReasonCode = :reason WHERE id = :id")
+    suspend fun updateVisitorEntrySync(id: String, status: String, reason: String?)
+
+    @Query("UPDATE visitor_entries SET exitSyncStatus = :status, lastReasonCode = :reason WHERE id = :id")
+    suspend fun updateVisitorExitSync(id: String, status: String, reason: String?)
+
+    @Query("SELECT COUNT(*) FROM visitor_entries WHERE entrySyncStatus = 'PENDING' OR (state = 'CLOSED' AND exitSyncStatus = 'PENDING')")
+    suspend fun countPendingVisitorSync(): Int
 }

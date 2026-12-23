@@ -880,4 +880,112 @@ describe("GaadiAdda College Edition M1/M2 contract tests", () => {
       body: { locked: false },
     });
   });
+
+  it("T22: visitor OCR entry/exit rejects registered plates, prevents duplicates, supports idempotency & admin view", async () => {
+    const visPlate = `MH14V${runTag.slice(0, 5)}`;
+    const entryEvtId = crypto.randomUUID();
+    const exitEvtId = crypto.randomUUID();
+
+    // 1. Registered student vehicle CANNOT enter as a visitor (prevents bypassing RFID/locks)
+    const blocked = await api("/api/v1/gate/visitors/entry", {
+      method: "POST",
+      token: gkToken,
+      body: {
+        eventId: crypto.randomUUID(),
+        plate: ownerPlate,
+        visitorName: "Should Block",
+        gateId: SYNTHETIC_IDS.gateMain,
+        deviceId: SYNTHETIC_IDS.deviceAndroidMain,
+      },
+    });
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.json.error.code, "REGISTERED_VEHICLE_USE_RFID");
+
+    // 2. Record manual visitor entry
+    const entry1 = await api("/api/v1/gate/visitors/entry", {
+      method: "POST",
+      token: gkToken,
+      body: {
+        eventId: entryEvtId,
+        plate: `${visPlate.slice(0, 4)} ${visPlate.slice(4)}`,
+        visitorName: "Guest Lecturer Synthetic",
+        gateId: SYNTHETIC_IDS.gateMain,
+        deviceId: SYNTHETIC_IDS.deviceAndroidMain,
+      },
+    });
+    assert.equal(entry1.status, 201);
+    assert.equal(entry1.json.data.state, "OPEN");
+    assert.equal(entry1.json.data.plateNormalized, visPlate);
+
+    // 3. Idempotent replay returns same entry
+    const entryReplay = await api("/api/v1/gate/visitors/entry", {
+      method: "POST",
+      token: gkToken,
+      body: {
+        eventId: entryEvtId,
+        plate: visPlate,
+        visitorName: "Guest Lecturer Synthetic",
+        gateId: SYNTHETIC_IDS.gateMain,
+        deviceId: SYNTHETIC_IDS.deviceAndroidMain,
+      },
+    });
+    assert.equal(entryReplay.status, 200);
+    assert.equal(entryReplay.json.data.idempotentReplay, true);
+
+    // 4. Duplicate open entry with new eventId is rejected
+    const dup = await api("/api/v1/gate/visitors/entry", {
+      method: "POST",
+      token: gkToken,
+      body: {
+        eventId: crypto.randomUUID(),
+        plate: visPlate,
+        visitorName: "Duplicate Try",
+        gateId: SYNTHETIC_IDS.gateMain,
+        deviceId: SYNTHETIC_IDS.deviceAndroidMain,
+      },
+    });
+    assert.equal(dup.status, 409);
+    assert.equal(dup.json.error.code, "ALREADY_INSIDE");
+
+    // 5. Exit lookup finds open visitor entry by plate
+    const lookup = await api(`/api/v1/gate/visitors/open?plate=${encodeURIComponent(visPlate)}`, {
+      token: gkToken,
+    });
+    assert.equal(lookup.status, 200);
+    assert.equal(lookup.json.data.found, true);
+    assert.equal(lookup.json.data.entry.visitorName, "Guest Lecturer Synthetic");
+
+    // 6. Confirm exit closes record cleanly
+    const exitRes = await api("/api/v1/gate/visitors/exit", {
+      method: "POST",
+      token: gkToken,
+      body: {
+        eventId: exitEvtId,
+        plate: visPlate,
+        gateId: SYNTHETIC_IDS.gateMain,
+        deviceId: SYNTHETIC_IDS.deviceAndroidMain,
+      },
+    });
+    assert.equal(exitRes.status, 200);
+    assert.equal(exitRes.json.data.state, "CLOSED");
+
+    // 7. Double exit with new eventId returns NO_ACTIVE_VISIT
+    const exitAgain = await api("/api/v1/gate/visitors/exit", {
+      method: "POST",
+      token: gkToken,
+      body: {
+        eventId: crypto.randomUUID(),
+        plate: visPlate,
+        gateId: SYNTHETIC_IDS.gateMain,
+        deviceId: SYNTHETIC_IDS.deviceAndroidMain,
+      },
+    });
+    assert.equal(exitAgain.status, 404);
+    assert.equal(exitAgain.json.error.code, "NO_ACTIVE_VISIT");
+
+    // 8. Admin can audit visitor history
+    const adminList = await api("/api/v1/admin/visitors?limit=20", { token: adminToken });
+    assert.equal(adminList.status, 200);
+    assert.ok(adminList.json.data.items.some((v) => v.plateNormalized === visPlate && v.state === "CLOSED"));
+  });
 });

@@ -8,6 +8,8 @@ import com.gaadiadda.college.gatekeeper.data.SyncShareDto
 import com.gaadiadda.college.gatekeeper.data.SyncStudentDto
 import com.gaadiadda.college.gatekeeper.data.SyncVehicleDto
 import com.gaadiadda.college.gatekeeper.data.SyncVisitDto
+import com.gaadiadda.college.gatekeeper.data.VisitorEntryRequest
+import com.gaadiadda.college.gatekeeper.data.VisitorExitRequest
 import com.gaadiadda.college.gatekeeper.data.local.GateVerificationDao
 import com.gaadiadda.college.gatekeeper.data.local.PendingSyncStatus
 import com.gaadiadda.college.gatekeeper.data.local.RfidCardEntity
@@ -17,6 +19,7 @@ import com.gaadiadda.college.gatekeeper.data.local.SyncMetaEntity
 import com.gaadiadda.college.gatekeeper.data.local.VehicleEntity
 import com.gaadiadda.college.gatekeeper.data.local.VehicleShareEntity
 import com.gaadiadda.college.gatekeeper.data.local.VisitEntity
+import com.gaadiadda.college.gatekeeper.data.local.VisitorEntryEntity
 import com.gaadiadda.college.gatekeeper.domain.LocalGateVerifier
 import com.gaadiadda.college.gatekeeper.domain.RepoResult
 import com.google.gson.Gson
@@ -165,6 +168,9 @@ class AutoSyncEngine(
             }
             val uploadedCount = (uploaded as RepoResult.Success).data
 
+            // 1b. Best-effort sync of separate manual visitor entries & exits (never blocks student/faculty sync).
+            syncVisitorsInternal(baseUrl, accessToken, operatorAccountId, gateId)
+
             // 2. Run initial full sync OR fast incremental delta sync.
             val pullRes = if ((needInitial || needKey) && forceFullIfIncomplete) {
                 runInitialBootstrapInternal(baseUrl, accessToken, campusId, gateId, deviceId)
@@ -310,6 +316,92 @@ class AutoSyncEngine(
             }
         }
         return RepoResult.Success(totalHandled)
+    }
+
+    private suspend fun syncVisitorsInternal(
+        baseUrl: String,
+        accessToken: String,
+        operatorAccountId: String,
+        gateId: String,
+    ) {
+        val pendingEntries = dao.fetchPendingVisitorEntries()
+        for (v in pendingEntries) {
+            val res = repository.recordVisitorEntry(
+                baseUrl = baseUrl,
+                accessToken = accessToken,
+                request = VisitorEntryRequest(
+                    eventId = v.entryEventId,
+                    plate = v.plateDisplay,
+                    visitorName = v.visitorName,
+                    gateId = v.entryGateId,
+                    deviceId = v.entryDeviceId,
+                    occurredAt = v.enteredAtIso,
+                    source = v.source,
+                ),
+            )
+            when (res) {
+                is RepoResult.Success -> dao.updateVisitorEntrySync(v.id, PendingSyncStatus.SYNCED, "OK")
+                is RepoResult.Failure -> {
+                    if (res.httpStatus == 409) {
+                        dao.updateVisitorEntrySync(v.id, PendingSyncStatus.CONFLICT, res.code)
+                    }
+                }
+            }
+        }
+
+        val pendingExits = dao.fetchPendingVisitorExits()
+        for (v in pendingExits) {
+            val exitEvtId = v.exitEventId ?: continue
+            val res = repository.recordVisitorExit(
+                baseUrl = baseUrl,
+                accessToken = accessToken,
+                request = VisitorExitRequest(
+                    eventId = exitEvtId,
+                    entryId = null,
+                    plate = v.plateDisplay,
+                    gateId = v.exitGateId ?: gateId,
+                    deviceId = v.exitDeviceId ?: "",
+                    occurredAt = v.exitedAtIso ?: Instant.ofEpochMilli(clockWallMs()).toString(),
+                ),
+            )
+            when (res) {
+                is RepoResult.Success -> dao.updateVisitorExitSync(v.id, PendingSyncStatus.SYNCED, "OK")
+                is RepoResult.Failure -> {
+                    if (res.httpStatus == 404 || res.httpStatus == 409) {
+                        dao.updateVisitorExitSync(v.id, PendingSyncStatus.CONFLICT, res.code)
+                    }
+                }
+            }
+        }
+
+        // Pull latest OPEN visitors from server so multiple gates see each other's visitors
+        val openRemote = repository.listOpenVisitors(baseUrl, accessToken)
+        if (openRemote is RepoResult.Success) {
+            val unsyncedLocalIds = (pendingEntries.map { it.plateNormalized } + pendingExits.map { it.plateNormalized }).toSet()
+            val mapped = openRemote.data.items
+                .filter { it.plateNormalized !in unsyncedLocalIds }
+                .map { dto ->
+                    VisitorEntryEntity(
+                        id = dto.id,
+                        entryEventId = dto.entryEventId,
+                        exitEventId = dto.exitEventId,
+                        plateDisplay = dto.plateDisplay,
+                        plateNormalized = dto.plateNormalized,
+                        visitorName = dto.visitorName,
+                        state = dto.state,
+                        entryGateId = dto.entryGateId,
+                        entryDeviceId = "",
+                        entryOperatorId = operatorAccountId,
+                        enteredAtIso = dto.enteredAt,
+                        exitGateId = dto.exitGateId,
+                        exitedAtIso = dto.exitedAt,
+                        source = dto.source,
+                        entrySyncStatus = PendingSyncStatus.SYNCED,
+                        exitSyncStatus = PendingSyncStatus.SYNCED,
+                    )
+                }
+            if (mapped.isNotEmpty()) dao.upsertVisitorEntries(mapped)
+        }
     }
 
     private suspend fun runInitialBootstrapInternal(

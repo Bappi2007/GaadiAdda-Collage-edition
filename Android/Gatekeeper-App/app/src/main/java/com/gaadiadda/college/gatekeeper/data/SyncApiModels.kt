@@ -137,3 +137,47 @@ data class SyncBatchEventsResponse(
     val updatedCursor: Long,
     val serverTime: String,
 )
+
+// --- Manual Non-Student / Visitor OCR Entry & Exit DTOs ---
+data class VisitorEntryDto(
+    val id: String,
+    val entryEventId: String,
+    val exitEventId: String? = null,
+    val plateDisplay: String,
+    val plateNormalized: String,
+    val visitorName: String,
+    val state: String,
+    val entryGateId: String,
+    val enteredAt: String,
+    val exitGateId: String? = null,
+    val exitedAt: String? = null,
+    val source: String,
+    val updatedAt: String? = null,
+    val idempotentReplay: Boolean? = null,
+)
+
+data class VisitorEntryRequest(
+    val eventId: String,
+    val plate: String,
+    val visitorName: String,
+    val gateId: String,
+    val deviceId: String,
+    val occurredAt: String,
+    val source: String,
+)
+
+data class VisitorExitRequest(
+    val eventId: String,
+    val entryId: String? = null,
+    val plate: String,
+    val gateId: String,
+    val deviceId: String,
+    val occurredAt: String,
+)
+
+data class VisitorLookupResponse(
+    val found: Boolean,
+    val entry: VisitorEntryDto? = null,
+)
+
+data class VisitorListResponse(val items: List<VisitorEntryDto>)

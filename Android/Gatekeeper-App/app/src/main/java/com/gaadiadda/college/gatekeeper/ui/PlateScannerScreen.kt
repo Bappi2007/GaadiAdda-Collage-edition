@@ -10,9 +10,9 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +39,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -46,9 +51,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gaadiadda.college.gatekeeper.R
+import com.gaadiadda.college.gatekeeper.data.local.VisitorEntryEntity
 import com.gaadiadda.college.gatekeeper.domain.IndianPlateParser
 import com.gaadiadda.college.gatekeeper.domain.PlateCheckResult
 import com.gaadiadda.college.gatekeeper.domain.PlateCheckStatus
+import com.gaadiadda.college.gatekeeper.domain.VisitorScanMode
 import com.gaadiadda.college.gatekeeper.ocr.PlateOcrAnalyzer
 import com.gaadiadda.college.gatekeeper.ui.components.AccentActionButton
 import com.gaadiadda.college.gatekeeper.ui.components.BannerCard
@@ -62,21 +69,38 @@ import com.gaadiadda.college.gatekeeper.ui.components.StatusPill
 import com.gaadiadda.college.gatekeeper.ui.components.brandTextFieldColors
 import com.gaadiadda.college.gatekeeper.ui.theme.GaadiAddaColors
 import com.gaadiadda.college.gatekeeper.ui.theme.GaadiAddaSpacing
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executors
 
+private val VISITOR_IST: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd MMM, HH:mm 'IST'").withZone(ZoneId.of("Asia/Kolkata"))
+
+private fun formatVisitorTime(iso: String?): String =
+    iso?.let { runCatching { VISITOR_IST.format(Instant.parse(it)) }.getOrDefault(it) } ?: "—"
+
 /**
- * Offline vehicle number plate scanner using CameraX + Google ML Kit bundled Latin OCR model.
+ * Offline manual Entry / Exit workflow for non-students / visitors using CameraX + bundled ML Kit OCR.
  *
  * Security & privacy invariants:
  * - Strict 4-colour palette (#082B68, #FF6900, #FFFFFF, #F3F6FA).
  * - Frames are analyzed strictly in memory and closed immediately; NO image is ever saved.
- * - Read-only screening helper for non-students/visitors and visual verification.
- * - OCR NEVER authorizes entry or exit; RFID + server rules remain mandatory.
+ * - Entry: scan plate -> verify/edit plate -> enter visitor name -> Confirm Visitor Entry.
+ * - Exit:  scan plate -> search open visitor entries -> Confirm Visitor Exit.
+ * - Registered student/faculty plates are BLOCKED from Visitor mode (must use RFID + lock rules).
  */
 @Composable
 fun PlateScannerScreen(
+    mode: VisitorScanMode,
     result: PlateCheckResult?,
+    openVisitors: List<VisitorEntryEntity>,
+    busy: Boolean,
+    onModeChanged: (VisitorScanMode) -> Unit,
     onCheckPlate: (String) -> Unit,
+    onConfirmVisitorEntry: (plate: String, visitorName: String) -> Unit,
+    onConfirmVisitorExit: (plate: String, entryId: String?) -> Unit,
+    onSelectOpenVisitorForExit: (VisitorEntryEntity) -> Unit,
     onClearResult: () -> Unit,
     onBackToHome: () -> Unit,
 ) {
@@ -103,33 +127,44 @@ fun PlateScannerScreen(
     var torchEnabled by remember { mutableStateOf(false) }
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
     var plateInput by remember { mutableStateOf("") }
+    var visitorNameInput by remember { mutableStateOf("") }
     var lastOcrCorrected by remember { mutableStateOf(false) }
-    var lastOcrSeries by remember { mutableStateOf<String?>(null) }
     var cameraError by remember { mutableStateOf<String?>(null) }
 
     val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
-    val ocrAnalyzer = remember {
+    val ocrAnalyzer = remember(mode) {
         PlateOcrAnalyzer(
             onPlateDetected = { parsed: IndianPlateParser.ParsedPlate ->
-                // Freeze preview on confident 2-frame read so gatekeeper can inspect & manually correct.
                 plateInput = parsed.plateDisplay
                 lastOcrCorrected = parsed.correctedFromOcr
-                lastOcrSeries = parsed.seriesType
                 scanningActive = false
+                // Immediately look up the detected plate in local DB (and search open entries on exit!).
+                onCheckPlate(parsed.plateDisplay)
             },
             isPaused = { !scanningActive },
         )
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(ocrAnalyzer) {
         onDispose {
             runCatching { cameraRef?.cameraControl?.enableTorch(false) }
             ocrAnalyzer.close()
-            analyzerExecutor.shutdown()
         }
     }
+    DisposableEffect(Unit) {
+        onDispose { analyzerExecutor.shutdown() }
+    }
 
-    // Header card
+    fun resetScan() {
+        plateInput = ""
+        visitorNameInput = ""
+        lastOcrCorrected = false
+        ocrAnalyzer.resetConsensus()
+        onClearResult()
+        scanningActive = true
+    }
+
+    // Header + Visitor Entry / Exit mode switcher
     BrandCard(spacing = GaadiAddaSpacing.Sm) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -137,38 +172,71 @@ fun PlateScannerScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Offline Plate Check",
+                text = "Visitor Gate (OCR)",
                 style = MaterialTheme.typography.titleLarge,
                 color = GaadiAddaColors.Navy,
             )
             StatusPill(
-                label = "READ-ONLY OCR",
-                tone = PillTone.ORANGE_ACCENT,
+                label = "NON-STUDENT",
+                tone = PillTone.OUTLINED_LIGHT,
                 iconRes = R.drawable.ic_nav_camera,
             )
         }
         Text(
-            text = "For non-student/visitor screening & visual plate lookup. Runs 100% offline using bundled ML Kit. No vehicle images are stored.",
+            text = "Scan number plate offline (no images saved). Entry requires visitor name; Exit matches open entries for confirmation.",
             style = MaterialTheme.typography.bodySmall,
             color = GaadiAddaColors.Navy,
         )
-        BannerCard(
-            title = "OCR Cannot Authorize Entry or Exit",
-            body = "Registered vehicles still require the driver's college RFID card. Unregistered/visitor plates must follow campus security desk procedure.",
-            iconRes = R.drawable.ic_status_lock,
-            highlighted = false,
-        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
+        ) {
+            listOf(VisitorScanMode.ENTRY to "Visitor Entry", VisitorScanMode.EXIT to "Visitor Exit").forEach { (m, label) ->
+                val isSelected = mode == m
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(enabled = !busy) {
+                            onModeChanged(m)
+                            resetScan()
+                        }
+                        .semantics {
+                            role = Role.RadioButton
+                            selected = isSelected
+                        },
+                    color = if (isSelected) GaadiAddaColors.Orange else GaadiAddaColors.LightGrey,
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(
+                        if (isSelected) 2.dp else 1.dp,
+                        GaadiAddaColors.Navy,
+                    ),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = GaadiAddaColors.Navy,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
     }
 
-    // CameraX preview card
+    // CameraX live scanner
     BrandCard(spacing = GaadiAddaSpacing.Sm, padding = GaadiAddaSpacing.Md) {
         if (!hasCameraPermission) {
             BannerCard(
                 title = "Camera Permission Needed",
                 body = if (permissionDeniedOnce) {
-                    "Camera access was denied. You can still type and verify any plate manually below."
+                    "Camera denied. You can type the number plate manually below."
                 } else {
-                    "Grant camera access to scan Indian vehicle plates offline. Frames stay in memory only."
+                    "Allow camera access to detect number plates offline. Frames stay in memory only."
                 },
                 iconRes = R.drawable.ic_nav_camera,
                 highlighted = false,
@@ -189,7 +257,7 @@ fun PlateScannerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp)
+                    .height(210.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(GaadiAddaColors.Navy)
                     .border(2.dp, GaadiAddaColors.Navy, RoundedCornerShape(12.dp)),
@@ -213,15 +281,13 @@ fun PlateScannerScreen(
                                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                         .build()
                                         .also { it.setAnalyzer(analyzerExecutor, ocrAnalyzer) }
-
                                     provider.unbindAll()
-                                    val cam = provider.bindToLifecycle(
+                                    cameraRef = provider.bindToLifecycle(
                                         lifecycleOwner,
                                         CameraSelector.DEFAULT_BACK_CAMERA,
                                         preview,
                                         analysis,
                                     )
-                                    cameraRef = cam
                                 }.onFailure {
                                     cameraError = "Could not start camera preview. Use manual input below."
                                 }
@@ -231,19 +297,16 @@ fun PlateScannerScreen(
                         previewView
                     },
                 )
-
-                // High-contrast plate framing guide (Navy/Orange only)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.84f)
-                        .height(74.dp)
+                        .height(70.dp)
                         .border(
                             width = 2.5.dp,
                             color = if (scanningActive) GaadiAddaColors.Orange else GaadiAddaColors.White,
                             shape = RoundedCornerShape(8.dp),
                         ),
                 )
-
                 Surface(
                     color = if (scanningActive) GaadiAddaColors.Orange else GaadiAddaColors.Navy,
                     shape = RoundedCornerShape(999.dp),
@@ -252,20 +315,19 @@ fun PlateScannerScreen(
                         .padding(bottom = 10.dp),
                 ) {
                     Text(
-                        text = if (scanningActive) "ALIGN PLATE INSIDE FRAME" else "CAPTURED — VERIFY BELOW",
+                        text = if (scanningActive) "SCAN ${mode.name} PLATE" else "CAPTURED — CONFIRM BELOW",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (scanningActive) GaadiAddaColors.Navy else GaadiAddaColors.White,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     )
                 }
             }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
             ) {
                 SecondaryOutlinedButton(
-                    text = if (scanningActive) "Pause Scan" else "Resume Scan",
+                    text = if (scanningActive) "Pause" else "Rescan",
                     iconRes = R.drawable.ic_nav_camera,
                     height = 46.dp,
                     onClick = {
@@ -291,10 +353,10 @@ fun PlateScannerScreen(
         }
     }
 
-    // Manual correction & confirmation card
+    // Plate input + check button
     BrandCard(highlighted = plateInput.isNotBlank(), spacing = GaadiAddaSpacing.Sm) {
         Text(
-            text = "Confirm or Correct Plate Number",
+            text = if (mode == VisitorScanMode.ENTRY) "1. Verify Detected Plate" else "1. Scan or Search Open Entry",
             style = MaterialTheme.typography.titleMedium,
             color = GaadiAddaColors.Navy,
         )
@@ -310,9 +372,8 @@ fun PlateScannerScreen(
             onValueChange = {
                 plateInput = it.uppercase()
                 lastOcrCorrected = false
-                lastOcrSeries = null
             },
-            label = { Text("Indian Plate (e.g. MH12AB1234 or 22BH1234AA)") },
+            label = { Text("Vehicle Plate (e.g. MH12AB1234)") },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             colors = brandTextFieldColors(),
@@ -332,11 +393,11 @@ fun PlateScannerScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
         ) {
-            AccentActionButton(
-                text = "Check Plate",
-                enabled = plateInput.isNotBlank(),
+            PrimaryActionButton(
+                text = if (mode == VisitorScanMode.EXIT) "Search Open Entry" else "Check Plate",
+                enabled = plateInput.isNotBlank() && !busy,
                 iconRes = R.drawable.ic_status_check,
-                height = 50.dp,
+                height = 48.dp,
                 onClick = {
                     focus.clearFocus()
                     onCheckPlate(plateInput)
@@ -345,83 +406,192 @@ fun PlateScannerScreen(
             )
             SecondaryOutlinedButton(
                 text = "Clear",
-                height = 50.dp,
-                onClick = {
-                    plateInput = ""
-                    lastOcrCorrected = false
-                    lastOcrSeries = null
-                    ocrAnalyzer.resetConsensus()
-                    onClearResult()
-                    scanningActive = true
-                },
-                modifier = Modifier.weight(0.6f),
+                height = 48.dp,
+                onClick = { resetScan() },
+                modifier = Modifier.weight(0.55f),
             )
         }
     }
 
-    // Read-only screening result card (ZERO authorization button!)
+    // Actionable result / confirmation card
     if (result != null) {
-        val isMatched = result.status == PlateCheckStatus.MATCHED_AUTHORIZED
-        BrandCard(
-            highlighted = !isMatched,
-            spacing = GaadiAddaSpacing.Sm,
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = when (result.status) {
-                        PlateCheckStatus.MATCHED_AUTHORIZED -> "Registered Vehicle"
-                        PlateCheckStatus.UNREGISTERED_VISITOR -> "Unregistered / Visitor"
+        when (result.status) {
+            PlateCheckStatus.UNREGISTERED_VISITOR -> {
+                if (mode == VisitorScanMode.ENTRY) {
+                    BrandCard(highlighted = true, spacing = GaadiAddaSpacing.Sm) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("2. Enter Visitor Name", style = MaterialTheme.typography.titleMedium, color = GaadiAddaColors.Navy)
+                            StatusPill("READY TO LOG", PillTone.ORANGE_ACCENT, R.drawable.ic_status_check)
+                        }
+                        PlateDisplayBadge(plate = result.plateDisplay, large = true)
+                        OutlinedTextField(
+                            value = visitorNameInput,
+                            onValueChange = { visitorNameInput = it },
+                            enabled = !busy,
+                            label = { Text("Visitor Full Name (required)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = brandTextFieldColors(),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                imeAction = ImeAction.Done,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        AccentActionButton(
+                            text = if (busy) "Saving Entry…" else "Confirm Visitor Entry",
+                            loading = busy,
+                            enabled = visitorNameInput.trim().length >= 2,
+                            iconRes = R.drawable.ic_mode_entry,
+                            height = 54.dp,
+                            onClick = {
+                                focus.clearFocus()
+                                onConfirmVisitorEntry(result.plateDisplay, visitorNameInput.trim())
+                            },
+                        )
+                    }
+                }
+            }
+
+            PlateCheckStatus.VISITOR_OPEN_FOUND -> {
+                BrandCard(highlighted = true, spacing = GaadiAddaSpacing.Sm) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Open Visitor Entry Found", style = MaterialTheme.typography.titleLarge, color = GaadiAddaColors.Navy)
+                        StatusPill("INSIDE", PillTone.ORANGE_ACCENT, R.drawable.ic_status_check)
+                    }
+                    PlateDisplayBadge(plate = result.plateDisplay, large = true)
+                    DetailRow("Visitor Name", result.visitorName ?: "—")
+                    DetailRow("Entered At", formatVisitorTime(result.enteredAtIso))
+                    AccentActionButton(
+                        text = if (busy) "Recording Exit…" else "Confirm Visitor Exit",
+                        loading = busy,
+                        iconRes = R.drawable.ic_mode_exit,
+                        height = 54.dp,
+                        onClick = { onConfirmVisitorExit(result.plateDisplay, result.visitorEntryId) },
+                    )
+                }
+            }
+
+            PlateCheckStatus.VISITOR_ENTRY_CONFIRMED, PlateCheckStatus.VISITOR_EXIT_CONFIRMED -> {
+                val isEntry = result.status == PlateCheckStatus.VISITOR_ENTRY_CONFIRMED
+                BrandCard(spacing = GaadiAddaSpacing.Sm) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (isEntry) "Visitor Entry Recorded" else "Visitor Exit Confirmed",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = GaadiAddaColors.Navy,
+                        )
+                        StatusPill(
+                            label = if (isEntry) "OPEN" else "CLOSED",
+                            tone = PillTone.NAVY_SOLID,
+                            iconRes = R.drawable.ic_status_check,
+                        )
+                    }
+                    PlateDisplayBadge(plate = result.plateDisplay, large = true)
+                    DetailRow("Visitor Name", result.visitorName ?: "—")
+                    Text(result.message, style = MaterialTheme.typography.bodySmall, color = GaadiAddaColors.Navy)
+                    PrimaryActionButton(
+                        text = if (isEntry) "Next Visitor Entry" else "Next Visitor Exit",
+                        iconRes = R.drawable.ic_nav_camera,
+                        height = 50.dp,
+                        onClick = { resetScan() },
+                    )
+                }
+            }
+
+            PlateCheckStatus.MATCHED_AUTHORIZED -> {
+                BrandCard(highlighted = true, spacing = GaadiAddaSpacing.Sm) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Registered Vehicle", style = MaterialTheme.typography.titleLarge, color = GaadiAddaColors.Navy)
+                        StatusPill("USE RFID", PillTone.NAVY_SOLID, R.drawable.ic_status_lock)
+                    }
+                    PlateDisplayBadge(plate = result.plateDisplay, large = true)
+                    DetailRow("Exit Lock", if (result.exitLocked) "LOCKED (NO EXIT)" else "UNLOCKED")
+                    DetailRow("Campus Presence", if (result.hasOpenVisit) "INSIDE" else "OUTSIDE")
+                    Text(result.message, style = MaterialTheme.typography.bodySmall, color = GaadiAddaColors.Navy)
+                }
+            }
+
+            else -> {
+                BannerCard(
+                    title = when (result.status) {
+                        PlateCheckStatus.VISITOR_ALREADY_INSIDE -> "Visitor Already Inside"
+                        PlateCheckStatus.VISITOR_NOT_FOUND -> "No Open Visitor Entry"
                         PlateCheckStatus.INVALID_FORMAT -> "Invalid Plate Format"
-                        PlateCheckStatus.INITIAL_SYNC_REQUIRED -> "Sync Required"
+                        else -> "Action Needed"
                     },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = GaadiAddaColors.Navy,
-                )
-                StatusPill(
-                    label = when (result.status) {
-                        PlateCheckStatus.MATCHED_AUTHORIZED -> "MATCHED"
-                        PlateCheckStatus.UNREGISTERED_VISITOR -> "VISITOR"
-                        PlateCheckStatus.INVALID_FORMAT -> "INVALID"
-                        PlateCheckStatus.INITIAL_SYNC_REQUIRED -> "NO DATA"
-                    },
-                    tone = if (isMatched) PillTone.NAVY_SOLID else PillTone.ORANGE_ACCENT,
-                    iconRes = if (isMatched) R.drawable.ic_status_check else R.drawable.ic_status_alert,
+                    body = result.message,
+                    iconRes = R.drawable.ic_status_alert,
+                    highlighted = true,
                 )
             }
-            if (result.plateDisplay.isNotBlank()) {
-                PlateDisplayBadge(plate = result.plateDisplay, large = true)
-            }
-            if (isMatched) {
-                DetailRow("Status", result.vehicleStatus ?: "ACTIVE")
-                DetailRow("Type", result.vehicleType ?: "Not specified")
-                DetailRow("Exit Lock", if (result.exitLocked) "LOCKED (NO EXIT)" else "UNLOCKED")
-                DetailRow("Campus Presence", if (result.hasOpenVisit) "INSIDE" else "OUTSIDE")
-            }
-            if (!lastOcrSeries.isNullOrBlank()) {
-                DetailRow("Plate Series", lastOcrSeries ?: "STATE")
-            }
+        }
+    }
+
+    // Active open visitor entries (quick fallback for unreadable/muddy plates on exit)
+    BrandCard(secondarySurface = true, spacing = GaadiAddaSpacing.Sm) {
+        Text(
+            text = "Currently Inside Visitors (${openVisitors.size})",
+            style = MaterialTheme.typography.titleMedium,
+            color = GaadiAddaColors.Navy,
+        )
+        if (openVisitors.isEmpty()) {
             Text(
-                text = result.message,
+                text = "No open visitor vehicles recorded on this device.",
                 style = MaterialTheme.typography.bodySmall,
                 color = GaadiAddaColors.Navy,
             )
-            PrimaryActionButton(
-                text = "Scan Next Plate",
-                iconRes = R.drawable.ic_nav_camera,
-                height = 48.dp,
-                onClick = {
-                    plateInput = ""
-                    lastOcrCorrected = false
-                    lastOcrSeries = null
-                    ocrAnalyzer.resetConsensus()
-                    onClearResult()
-                    scanningActive = true
-                },
-            )
+        } else {
+            openVisitors.forEach { v ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            plateInput = v.plateDisplay
+                            scanningActive = false
+                            onSelectOpenVisitorForExit(v)
+                        },
+                    color = GaadiAddaColors.White,
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, GaadiAddaColors.Navy),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(GaadiAddaSpacing.Md),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PlateDisplayBadge(plate = v.plateDisplay, large = false)
+                            StatusPill(
+                                label = if (v.entrySyncStatus == "PENDING") "PENDING SYNC" else "INSIDE",
+                                tone = if (v.entrySyncStatus == "PENDING") PillTone.ORANGE_ACCENT else PillTone.OUTLINED_LIGHT,
+                            )
+                        }
+                        DetailRow("Name", v.visitorName)
+                        DetailRow("Entered", formatVisitorTime(v.enteredAtIso))
+                    }
+                }
+            }
         }
     }
 

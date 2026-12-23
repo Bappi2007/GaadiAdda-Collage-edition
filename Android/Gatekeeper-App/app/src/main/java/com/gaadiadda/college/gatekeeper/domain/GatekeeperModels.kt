@@ -15,18 +15,32 @@ enum class AppScreen {
 enum class PlateCheckStatus {
     MATCHED_AUTHORIZED,
     UNREGISTERED_VISITOR,
+    VISITOR_ALREADY_INSIDE,
+    VISITOR_OPEN_FOUND,
+    VISITOR_NOT_FOUND,
+    VISITOR_ENTRY_CONFIRMED,
+    VISITOR_EXIT_CONFIRMED,
     INVALID_FORMAT,
     INITIAL_SYNC_REQUIRED,
 }
 
+enum class VisitorScanMode {
+    ENTRY,
+    EXIT,
+}
+
 /**
- * Read-only screening result from offline CameraX + ML Kit plate OCR (or manual correction).
- * OCR NEVER authorizes entry or exit; RFID verification and server rules remain mandatory.
+ * Manual non-student/visitor OCR entry & exit state.
+ * OCR assists plate capture only — gatekeeper always enters visitor name (entry)
+ * or confirms the matched open entry (exit). Registered student/faculty plates MUST use RFID.
  */
 data class PlateCheckResult(
     val status: PlateCheckStatus,
     val plateDisplay: String,
     val plateNormalized: String,
+    val visitorEntryId: String? = null,
+    val visitorName: String? = null,
+    val enteredAtIso: String? = null,
     val vehicleType: String? = null,
     val vehicleStatus: String? = null,
     val exitLocked: Boolean = false,

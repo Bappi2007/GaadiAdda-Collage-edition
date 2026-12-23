@@ -99,6 +99,11 @@
     "/api/v1/gate/sync/bootstrap": { "get": { "summary": "Paginated initial full sync of authorized verification tables (no raw UIDs)", "responses": { "200": { "description": "OK" } } } },
     "/api/v1/gate/sync/delta": { "get": { "summary": "Incremental delta sync by monotonic sync_version cursor", "responses": { "200": { "description": "OK" } } } },
     "/api/v1/gate/sync/events": { "post": { "summary": "Idempotent batch upload (max 50) of online/offline entry & exit events", "responses": { "200": { "description": "Per-event SYNCED/CONFLICT/FAILED results" } } } },
+    "/api/v1/gate/visitors/entry": { "post": { "summary": "Manual non-student/visitor entry after OCR plate scan + name", "responses": { "201": { "description": "Recorded" }, "409": { "description": "ALREADY_INSIDE or REGISTERED_VEHICLE_USE_RFID" } } } },
+    "/api/v1/gate/visitors/open": { "get": { "summary": "Find open visitor entry by normalized plate for exit confirmation", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/gate/visitors/exit": { "post": { "summary": "Confirm exit for an open visitor entry", "responses": { "200": { "description": "Closed" }, "404": { "description": "NO_ACTIVE_VISIT" } } } },
+    "/api/v1/gate/visitors/sync": { "get": { "summary": "List open visitor entries for gate synchronization", "responses": { "200": { "description": "OK" } } } },
+    "/api/v1/admin/visitors": { "get": { "summary": "List visitor/non-student entry and exit records (admin)", "responses": { "200": { "description": "OK" } } } },
     "/api/v1/admin/sync-policy": {
       "get": { "summary": "Get campus offline-first sync policy", "responses": { "200": { "description": "OK" } } },
       "patch": { "summary": "Update campus sync interval and offline entry/exit freshness limits", "responses": { "200": { "description": "OK" } } }

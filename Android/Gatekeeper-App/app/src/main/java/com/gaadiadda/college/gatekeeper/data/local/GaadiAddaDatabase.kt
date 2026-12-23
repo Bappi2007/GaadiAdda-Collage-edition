@@ -5,6 +5,8 @@ import android.util.Base64
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.gaadiadda.college.gatekeeper.data.KeystoreCrypto
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.security.SecureRandom
@@ -47,8 +49,9 @@ object KeystoreDbPassphraseManager {
         VehicleShareEntity::class,
         VisitEntity::class,
         PendingGateEventEntity::class,
+        VisitorEntryEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class GaadiAddaDatabase : RoomDatabase() {
@@ -56,6 +59,42 @@ abstract class GaadiAddaDatabase : RoomDatabase() {
 
     companion object {
         private const val DB_NAME = "gaadiadda_gatekeeper_encrypted.db"
+
+        /** Non-destructive v1 -> v2 migration adding visitor_entries while preserving all pending events. */
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `visitor_entries` (
+                        `id` TEXT NOT NULL,
+                        `entryEventId` TEXT NOT NULL,
+                        `exitEventId` TEXT,
+                        `plateDisplay` TEXT NOT NULL,
+                        `plateNormalized` TEXT NOT NULL,
+                        `visitorName` TEXT NOT NULL,
+                        `state` TEXT NOT NULL,
+                        `entryGateId` TEXT NOT NULL,
+                        `entryDeviceId` TEXT NOT NULL,
+                        `entryOperatorId` TEXT NOT NULL,
+                        `enteredAtIso` TEXT NOT NULL,
+                        `exitGateId` TEXT,
+                        `exitDeviceId` TEXT,
+                        `exitOperatorId` TEXT,
+                        `exitedAtIso` TEXT,
+                        `source` TEXT NOT NULL,
+                        `entrySyncStatus` TEXT NOT NULL,
+                        `exitSyncStatus` TEXT NOT NULL,
+                        `lastReasonCode` TEXT,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_visitor_entries_plateNormalized_state` ON `visitor_entries` (`plateNormalized`, `state`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_visitor_entries_entrySyncStatus` ON `visitor_entries` (`entrySyncStatus`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_visitor_entries_exitSyncStatus` ON `visitor_entries` (`exitSyncStatus`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_visitor_entries_enteredAtIso` ON `visitor_entries` (`enteredAtIso`)")
+            }
+        }
 
         @Volatile
         private var INSTANCE: GaadiAddaDatabase? = null
@@ -72,6 +111,7 @@ abstract class GaadiAddaDatabase : RoomDatabase() {
             val factory = SupportOpenHelperFactory(passphrase)
             val db = Room.databaseBuilder(appContext, GaadiAddaDatabase::class.java, DB_NAME)
                 .openHelperFactory(factory)
+                .addMigrations(MIGRATION_1_2)
                 .fallbackToDestructiveMigration()
                 .build()
             passphrase.fill(0)

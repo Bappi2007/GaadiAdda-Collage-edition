@@ -634,6 +634,47 @@ router.post(
 );
 
 router.get(
+  "/visitors",
+  asyncHandler(async (req, res) => {
+    const limit = parseLimit(req.query.limit, 100);
+    const state = req.query.state === "OPEN" || req.query.state === "CLOSED" ? req.query.state : null;
+    const pool = getPool();
+    const params = [req.auth.campusId, limit];
+    let stateClause = "";
+    if (state) {
+      params.push(state);
+      stateClause = `AND ve.state = $3`;
+    }
+    const result = await pool.query(
+      `SELECT ve.id, ve.plate_display, ve.plate_normalized, ve.visitor_name, ve.state,
+              ve.entered_at, ve.exited_at, ve.source,
+              eg.name AS entry_gate_name, xg.name AS exit_gate_name
+       FROM visitor_entries ve
+       JOIN gates eg ON eg.id = ve.entry_gate_id
+       LEFT JOIN gates xg ON xg.id = ve.exit_gate_id
+       WHERE ve.campus_id = $1 ${stateClause}
+       ORDER BY ve.entered_at DESC
+       LIMIT $2`,
+      params
+    );
+    return sendData(res, {
+      items: result.rows.map((r) => ({
+        id: r.id,
+        plateDisplay: r.plate_display,
+        plateNormalized: r.plate_normalized,
+        visitorName: r.visitor_name,
+        state: r.state,
+        enteredAt: r.entered_at,
+        exitedAt: r.exited_at,
+        entryGateName: r.entry_gate_name,
+        exitGateName: r.exit_gate_name,
+        source: r.source,
+      })),
+    });
+  })
+);
+
+router.get(
   "/sync-policy",
   asyncHandler(async (req, res) => {
     const policy = await getCampusSyncPolicy(getPool(), req.auth.campusId);

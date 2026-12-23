@@ -23,6 +23,7 @@ import com.gaadiadda.college.gatekeeper.data.local.PendingGateEventEntity
 import com.gaadiadda.college.gatekeeper.data.local.PendingSyncStatus
 import com.gaadiadda.college.gatekeeper.data.local.SyncLookupKeyStore
 import com.gaadiadda.college.gatekeeper.data.local.VisitEntity
+import com.gaadiadda.college.gatekeeper.data.local.VisitorEntryEntity
 import com.gaadiadda.college.gatekeeper.domain.AppScreen
 import com.gaadiadda.college.gatekeeper.domain.CacheStatusSummary
 import com.gaadiadda.college.gatekeeper.domain.DecisionDisplay
@@ -35,6 +36,7 @@ import com.gaadiadda.college.gatekeeper.domain.OfflinePolicy
 import com.gaadiadda.college.gatekeeper.domain.PendingDecisionSubmission
 import com.gaadiadda.college.gatekeeper.domain.PlateCheckResult
 import com.gaadiadda.college.gatekeeper.domain.PlateCheckStatus
+import com.gaadiadda.college.gatekeeper.domain.VisitorScanMode
 import com.gaadiadda.college.gatekeeper.domain.ReasonMessages
 import com.gaadiadda.college.gatekeeper.domain.RepoResult
 import com.gaadiadda.college.gatekeeper.domain.SimScenario
@@ -197,9 +199,41 @@ class GatekeeperViewModel(
     }
 
     /**
-     * Read-only offline plate lookup for non-student/visitor screening and visual verification.
-     * NEVER authorizes entry/exit, NEVER creates a visit, and NEVER persists any image.
+     * Manual non-student / visitor OCR plate lookup.
+     * - Registered student/faculty plates are ALWAYS blocked from Visitor mode (must use RFID).
+     * - ENTRY mode: checks for duplicate open visitor entry; if clear, prompts for visitor name.
+     * - EXIT mode:  searches open visitor entries locally (and online if not cached) for confirmation.
      */
+    fun setVisitorScanMode(mode: VisitorScanMode) {
+        _state.update { it.copy(visitorScanMode = mode, plateCheckResult = null) }
+        refreshOpenVisitors()
+    }
+
+    fun refreshOpenVisitors() {
+        val dao = localDao ?: return
+        viewModelScope.launch {
+            val open = dao.listOpenVisitors(100)
+            _state.update { it.copy(openVisitors = open) }
+        }
+    }
+
+    fun selectOpenVisitorForExit(entry: VisitorEntryEntity) {
+        _state.update {
+            it.copy(
+                visitorScanMode = VisitorScanMode.EXIT,
+                plateCheckResult = PlateCheckResult(
+                    status = PlateCheckStatus.VISITOR_OPEN_FOUND,
+                    plateDisplay = entry.plateDisplay,
+                    plateNormalized = entry.plateNormalized,
+                    visitorEntryId = entry.id,
+                    visitorName = entry.visitorName,
+                    enteredAtIso = entry.enteredAtIso,
+                    message = "Verify physical vehicle and tap Confirm Visitor Exit.",
+                ),
+            )
+        }
+    }
+
     fun checkScannedPlate(rawPlate: String) {
         val parsed = IndianPlateParser.normalizeManual(rawPlate)
         if (parsed == null) {
@@ -209,7 +243,7 @@ class GatekeeperViewModel(
                         status = PlateCheckStatus.INVALID_FORMAT,
                         plateDisplay = rawPlate.trim().uppercase(),
                         plateNormalized = "",
-                        message = "Not a valid Indian vehicle registration number. Expected format e.g. MH 12 AB 1234 or 22 BH 1234 AA. Please correct and retry.",
+                        message = "Not a valid Indian vehicle plate. Expected e.g. MH 12 AB 1234 or 22 BH 1234 AA.",
                     )
                 )
             }
@@ -218,103 +252,283 @@ class GatekeeperViewModel(
 
         val snapshot = _state.value
         val dao = localDao
+        val isExit = snapshot.visitorScanMode == VisitorScanMode.EXIT
         viewModelScope.launch {
-            if (snapshot.simulationEnabled && simulation.isAvailable) {
-                val simMatch = parsed.plateNormalized in setOf("TESTA", "TESTB", "MH12AB1234")
-                _state.update {
-                    it.copy(
-                        plateCheckResult = if (simMatch) {
-                            PlateCheckResult(
+            // Block registered student/faculty vehicles from bypassing RFID or exit locks
+            if (dao != null) {
+                val regVeh = dao.findVehicleByNormalizedPlate(parsed.plateNormalized)
+                if (regVeh != null) {
+                    val openVisit = dao.findOpenVisitForVehicle(regVeh.id)
+                    _state.update {
+                        it.copy(
+                            plateCheckResult = PlateCheckResult(
                                 status = PlateCheckStatus.MATCHED_AUTHORIZED,
-                                plateDisplay = parsed.plateDisplay,
-                                plateNormalized = parsed.plateNormalized,
-                                vehicleType = "SIMULATED",
-                                vehicleStatus = "ACTIVE",
-                                exitLocked = false,
-                                hasOpenVisit = false,
+                                plateDisplay = regVeh.plateDisplay,
+                                plateNormalized = regVeh.plateNormalized,
+                                vehicleType = regVeh.type,
+                                vehicleStatus = regVeh.status,
+                                exitLocked = regVeh.exitLocked,
+                                hasOpenVisit = openVisit != null,
                                 seriesType = parsed.seriesType,
-                                message = "[SIMULATION] Registered vehicle found. OCR cannot authorize entry or exit — require college RFID card.",
+                                message = if (regVeh.exitLocked) {
+                                    "Registered student/faculty vehicle is EXIT LOCKED. Use RFID Entry/Exit (cannot bypass lock via Visitor mode)."
+                                } else {
+                                    "Registered student/faculty vehicle detected. Use RFID Entry/Exit instead of Visitor mode."
+                                },
                             )
-                        } else {
-                            PlateCheckResult(
-                                status = PlateCheckStatus.UNREGISTERED_VISITOR,
-                                plateDisplay = parsed.plateDisplay,
-                                plateNormalized = parsed.plateNormalized,
-                                seriesType = parsed.seriesType,
-                                message = "[SIMULATION] Unregistered / visitor vehicle. OCR cannot authorize entry or exit — direct to campus security desk.",
+                        )
+                    }
+                    return@launch
+                }
+
+                // Check open visitor entry table
+                val openVisitor = dao.findOpenVisitorByPlate(parsed.plateNormalized)
+                if (isExit) {
+                    if (openVisitor != null) {
+                        _state.update {
+                            it.copy(
+                                plateCheckResult = PlateCheckResult(
+                                    status = PlateCheckStatus.VISITOR_OPEN_FOUND,
+                                    plateDisplay = openVisitor.plateDisplay,
+                                    plateNormalized = openVisitor.plateNormalized,
+                                    visitorEntryId = openVisitor.id,
+                                    visitorName = openVisitor.visitorName,
+                                    enteredAtIso = openVisitor.enteredAtIso,
+                                    seriesType = parsed.seriesType,
+                                    message = "Open visitor entry found locally. Verify and confirm exit.",
+                                )
                             )
                         }
-                    )
+                        return@launch
+                    }
+                    // Fallback online check if another gate recorded the visitor entry
+                    val tok = accessToken
+                    if (tok != null && networkAvailable) {
+                        val remote = repository.findOpenVisitor(snapshot.apiBaseUrl, tok, parsed.plateDisplay)
+                        if (remote is RepoResult.Success && remote.data.found && remote.data.entry != null) {
+                            val dto = remote.data.entry
+                            val entity = VisitorEntryEntity(
+                                id = dto.id,
+                                entryEventId = dto.entryEventId,
+                                plateDisplay = dto.plateDisplay,
+                                plateNormalized = dto.plateNormalized,
+                                visitorName = dto.visitorName,
+                                state = dto.state,
+                                entryGateId = dto.entryGateId,
+                                entryDeviceId = snapshot.deviceId,
+                                entryOperatorId = accountId.ifEmpty { "remote" },
+                                enteredAtIso = dto.enteredAt,
+                                source = dto.source,
+                                entrySyncStatus = PendingSyncStatus.SYNCED,
+                                exitSyncStatus = PendingSyncStatus.SYNCED,
+                            )
+                            dao.upsertVisitorEntry(entity)
+                            refreshOpenVisitors()
+                            _state.update {
+                                it.copy(
+                                    plateCheckResult = PlateCheckResult(
+                                        status = PlateCheckStatus.VISITOR_OPEN_FOUND,
+                                        plateDisplay = entity.plateDisplay,
+                                        plateNormalized = entity.plateNormalized,
+                                        visitorEntryId = entity.id,
+                                        visitorName = entity.visitorName,
+                                        enteredAtIso = entity.enteredAtIso,
+                                        seriesType = parsed.seriesType,
+                                        message = "Open visitor entry found on server. Verify and confirm exit.",
+                                    )
+                                )
+                            }
+                            return@launch
+                        }
+                    }
+                    _state.update {
+                        it.copy(
+                            plateCheckResult = PlateCheckResult(
+                                status = PlateCheckStatus.VISITOR_NOT_FOUND,
+                                plateDisplay = parsed.plateDisplay,
+                                plateNormalized = parsed.plateNormalized,
+                                seriesType = parsed.seriesType,
+                                message = "No open visitor entry found for ${parsed.plateDisplay}.",
+                            )
+                        )
+                    }
+                    return@launch
                 }
-                return@launch
+
+                // ENTRY mode: prevent duplicate open visitor entry
+                if (openVisitor != null) {
+                    _state.update {
+                        it.copy(
+                            plateCheckResult = PlateCheckResult(
+                                status = PlateCheckStatus.VISITOR_ALREADY_INSIDE,
+                                plateDisplay = openVisitor.plateDisplay,
+                                plateNormalized = openVisitor.plateNormalized,
+                                visitorEntryId = openVisitor.id,
+                                visitorName = openVisitor.visitorName,
+                                enteredAtIso = openVisitor.enteredAtIso,
+                                seriesType = parsed.seriesType,
+                                message = "${openVisitor.visitorName} is already recorded INSIDE with this plate.",
+                            )
+                        )
+                    }
+                    return@launch
+                }
             }
 
-            if (dao == null) {
-                _state.update {
-                    it.copy(
-                        plateCheckResult = PlateCheckResult(
-                            status = PlateCheckStatus.INITIAL_SYNC_REQUIRED,
-                            plateDisplay = parsed.plateDisplay,
-                            plateNormalized = parsed.plateNormalized,
-                            seriesType = parsed.seriesType,
-                            message = "Local database unavailable. Connect and complete initial sync before checking plates offline.",
-                        )
+            // Valid non-student / visitor plate ready for manual name entry
+            _state.update {
+                it.copy(
+                    plateCheckResult = PlateCheckResult(
+                        status = if (isExit) PlateCheckStatus.VISITOR_NOT_FOUND else PlateCheckStatus.UNREGISTERED_VISITOR,
+                        plateDisplay = parsed.plateDisplay,
+                        plateNormalized = parsed.plateNormalized,
+                        seriesType = parsed.seriesType,
+                        message = if (isExit) {
+                            "No open visitor entry found for ${parsed.plateDisplay}."
+                        } else {
+                            "Plate verified. Enter visitor's full name to complete entry."
+                        },
                     )
-                }
-                return@launch
+                )
             }
+        }
+    }
 
-            val meta = dao.getSyncMeta(snapshot.gateId)
-            if (meta == null || !meta.initialSyncComplete) {
-                _state.update {
-                    it.copy(
-                        plateCheckResult = PlateCheckResult(
-                            status = PlateCheckStatus.INITIAL_SYNC_REQUIRED,
-                            plateDisplay = parsed.plateDisplay,
-                            plateNormalized = parsed.plateNormalized,
-                            seriesType = parsed.seriesType,
-                            message = "Initial sync has not completed yet. Complete sync while online to screen plates against authorized vehicles.",
-                        )
-                    )
-                }
-                return@launch
-            }
+    fun confirmVisitorEntry(rawPlate: String, visitorName: String) {
+        val parsed = IndianPlateParser.normalizeManual(rawPlate) ?: return
+        val cleanName = visitorName.trim()
+        if (cleanName.length < 2) return
+        val dao = localDao ?: return
+        val snapshot = _state.value
 
-            val vehicle = dao.findVehicleByNormalizedPlate(parsed.plateNormalized)
-            if (vehicle == null) {
+        _state.update { it.copy(visitorBusy = true) }
+        viewModelScope.launch {
+            if (dao.findVehicleByNormalizedPlate(parsed.plateNormalized) != null) {
                 _state.update {
                     it.copy(
-                        plateCheckResult = PlateCheckResult(
-                            status = PlateCheckStatus.UNREGISTERED_VISITOR,
-                            plateDisplay = parsed.plateDisplay,
-                            plateNormalized = parsed.plateNormalized,
-                            seriesType = parsed.seriesType,
-                            message = "Not found in authorized local database (Non-student / Visitor). OCR cannot authorize entry or exit — follow campus visitor/security procedure.",
-                        )
-                    )
-                }
-            } else {
-                val openVisit = dao.findOpenVisitForVehicle(vehicle.id)
-                _state.update {
-                    it.copy(
+                        visitorBusy = false,
                         plateCheckResult = PlateCheckResult(
                             status = PlateCheckStatus.MATCHED_AUTHORIZED,
-                            plateDisplay = vehicle.plateDisplay,
-                            plateNormalized = vehicle.plateNormalized,
-                            vehicleType = vehicle.type,
-                            vehicleStatus = vehicle.status,
-                            exitLocked = vehicle.exitLocked,
-                            hasOpenVisit = openVisit != null,
-                            seriesType = parsed.seriesType,
-                            message = if (vehicle.exitLocked) {
-                                "Registered vehicle is EXIT LOCKED (no exit even for owner). OCR cannot authorize entry or exit — ask driver to tap college RFID card."
-                            } else {
-                                "Registered vehicle found. OCR cannot authorize entry or exit — ask the driver to tap their college RFID card."
-                            },
-                        )
+                            plateDisplay = parsed.plateDisplay,
+                            plateNormalized = parsed.plateNormalized,
+                            message = "Registered student/faculty vehicle — use RFID Entry.",
+                        ),
                     )
                 }
+                return@launch
             }
+            if (dao.findOpenVisitorByPlate(parsed.plateNormalized) != null) {
+                _state.update {
+                    it.copy(
+                        visitorBusy = false,
+                        plateCheckResult = PlateCheckResult(
+                            status = PlateCheckStatus.VISITOR_ALREADY_INSIDE,
+                            plateDisplay = parsed.plateDisplay,
+                            plateNormalized = parsed.plateNormalized,
+                            message = "Visitor plate is already inside campus.",
+                        ),
+                    )
+                }
+                return@launch
+            }
+
+            val nowIso = Instant.ofEpochMilli(clockWallMs()).toString()
+            val eventId = UUID.randomUUID().toString()
+            val entity = VisitorEntryEntity(
+                id = eventId,
+                entryEventId = eventId,
+                plateDisplay = parsed.plateDisplay,
+                plateNormalized = parsed.plateNormalized,
+                visitorName = cleanName,
+                state = "OPEN",
+                entryGateId = snapshot.gateId,
+                entryDeviceId = snapshot.deviceId,
+                entryOperatorId = accountId.ifEmpty { "local" },
+                enteredAtIso = nowIso,
+                source = if (networkAvailable) "ONLINE" else "OFFLINE",
+                entrySyncStatus = PendingSyncStatus.PENDING,
+                exitSyncStatus = PendingSyncStatus.SYNCED,
+            )
+            dao.upsertVisitorEntry(entity)
+            refreshOpenVisitors()
+            _state.update {
+                it.copy(
+                    visitorBusy = false,
+                    plateCheckResult = PlateCheckResult(
+                        status = PlateCheckStatus.VISITOR_ENTRY_CONFIRMED,
+                        plateDisplay = parsed.plateDisplay,
+                        plateNormalized = parsed.plateNormalized,
+                        visitorEntryId = entity.id,
+                        visitorName = cleanName,
+                        enteredAtIso = nowIso,
+                        message = if (networkAvailable) {
+                            "Saved locally and syncing to server."
+                        } else {
+                            "Offline — saved safely on device. Will sync when connected."
+                        },
+                    ),
+                )
+            }
+            if (networkAvailable) triggerIncrementalSync(manual = false) else onScheduleSync?.invoke()
+        }
+    }
+
+    fun confirmVisitorExit(rawPlate: String, entryId: String?) {
+        val parsed = IndianPlateParser.normalizeManual(rawPlate) ?: return
+        val dao = localDao ?: return
+        val snapshot = _state.value
+
+        _state.update { it.copy(visitorBusy = true) }
+        viewModelScope.launch {
+            val open = if (!entryId.isNullOrBlank()) {
+                dao.findOpenVisitorByPlate(parsed.plateNormalized)
+            } else {
+                dao.findOpenVisitorByPlate(parsed.plateNormalized)
+            }
+            if (open == null) {
+                _state.update {
+                    it.copy(
+                        visitorBusy = false,
+                        plateCheckResult = PlateCheckResult(
+                            status = PlateCheckStatus.VISITOR_NOT_FOUND,
+                            plateDisplay = parsed.plateDisplay,
+                            plateNormalized = parsed.plateNormalized,
+                            message = "No open visitor entry found to exit.",
+                        ),
+                    )
+                }
+                return@launch
+            }
+            val nowIso = Instant.ofEpochMilli(clockWallMs()).toString()
+            val exitEventId = UUID.randomUUID().toString()
+            dao.closeVisitorEntryLocally(
+                id = open.id,
+                exitEventId = exitEventId,
+                exitGateId = snapshot.gateId,
+                exitDeviceId = snapshot.deviceId,
+                exitOperatorId = accountId.ifEmpty { "local" },
+                exitedAtIso = nowIso,
+            )
+            refreshOpenVisitors()
+            _state.update {
+                it.copy(
+                    visitorBusy = false,
+                    plateCheckResult = PlateCheckResult(
+                        status = PlateCheckStatus.VISITOR_EXIT_CONFIRMED,
+                        plateDisplay = open.plateDisplay,
+                        plateNormalized = open.plateNormalized,
+                        visitorEntryId = open.id,
+                        visitorName = open.visitorName,
+                        enteredAtIso = open.enteredAtIso,
+                        message = if (networkAvailable) {
+                            "Exit recorded locally and syncing to server."
+                        } else {
+                            "Offline — exit saved safely on device. Will sync when connected."
+                        },
+                    ),
+                )
+            }
+            if (networkAvailable) triggerIncrementalSync(manual = false) else onScheduleSync?.invoke()
         }
     }
 
@@ -331,6 +545,8 @@ class GatekeeperViewModel(
                     cacheStatus = loadCacheSummary(),
                 )
             }
+        } else if (screen == AppScreen.PLATE_CHECK) {
+            refreshOpenVisitors()
         }
     }
 

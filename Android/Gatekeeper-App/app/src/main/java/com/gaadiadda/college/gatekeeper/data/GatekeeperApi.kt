@@ -228,4 +228,27 @@ interface GatekeeperApi {
         @Header("Authorization") bearer: String,
         @Body body: SyncBatchEventsRequest,
     ): Response<ApiEnvelope<SyncBatchEventsResponse>>
+
+    @POST("api/v1/gate/visitors/entry")
+    suspend fun recordVisitorEntry(
+        @Header("Authorization") bearer: String,
+        @Body body: VisitorEntryRequest,
+    ): Response<ApiEnvelope<VisitorEntryDto>>
+
+    @GET("api/v1/gate/visitors/open")
+    suspend fun findOpenVisitor(
+        @Header("Authorization") bearer: String,
+        @Query("plate") plate: String,
+    ): Response<ApiEnvelope<VisitorLookupResponse>>
+
+    @POST("api/v1/gate/visitors/exit")
+    suspend fun recordVisitorExit(
+        @Header("Authorization") bearer: String,
+        @Body body: VisitorExitRequest,
+    ): Response<ApiEnvelope<VisitorEntryDto>>
+
+    @GET("api/v1/gate/visitors/sync")
+    suspend fun listOpenVisitors(
+        @Header("Authorization") bearer: String,
+    ): Response<ApiEnvelope<VisitorListResponse>>
 }

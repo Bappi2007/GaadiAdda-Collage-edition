@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node --check src/app.js && node --check src/server.js && node --check src/config/db.js && node --check src/config/env.js && node --check src/utils/syncPolicy.js && node --check src/ws/syncHub.js && node --check src/routes/auth.routes.js && node --check src/routes/student.routes.js && node --check src/routes/gate.routes.js && node --check src/routes/sync.routes.js && node --check src/routes/admin.routes.js",
+    "build": "node --check src/app.js && node --check src/server.js && node --check src/config/db.js && node --check src/config/env.js && node --check src/utils/syncPolicy.js && node --check src/ws/syncHub.js && node --check src/routes/auth.routes.js && node --check src/routes/student.routes.js && node --check src/routes/gate.routes.js && node --check src/routes/sync.routes.js && node --check src/routes/visitor.routes.js && node --check src/routes/admin.routes.js",
     "start": "node --env-file-if-exists=../../.env.local src/server.js",
     "test": "node --env-file-if-exists=../../.env.local --test tests/contract/api.test.js"
   },

@@ -281,6 +281,10 @@ class MainActivity : ComponentActivity() {
                         onRefreshCache = { vm.refreshOfflineCache(silent = false) },
                         onSyncNow = { vm.triggerIncrementalSync(manual = true) },
                         onCheckPlate = { vm.checkScannedPlate(it) },
+                        onVisitorModeChanged = { vm.setVisitorScanMode(it) },
+                        onConfirmVisitorEntry = { plate, name -> vm.confirmVisitorEntry(plate, name) },
+                        onConfirmVisitorExit = { plate, entryId -> vm.confirmVisitorExit(plate, entryId) },
+                        onSelectOpenVisitorForExit = { vm.selectOpenVisitorForExit(it) },
                         onClearPlateCheck = { vm.clearPlateCheck() },
                         onResetNextScan = { vm.nextScan() },
                         onLogout = {

@@ -39,6 +39,25 @@ interface GateRepository {
         accessToken: String,
         events: List<SyncBatchEventDto>,
     ): RepoResult<SyncBatchEventsResponse> = RepoResult.Failure("SERVICE_UNAVAILABLE", "Batch event sync not implemented.")
+    suspend fun recordVisitorEntry(
+        baseUrl: String,
+        accessToken: String,
+        request: VisitorEntryRequest,
+    ): RepoResult<VisitorEntryDto> = RepoResult.Failure("SERVICE_UNAVAILABLE", "Visitor entry not implemented.")
+    suspend fun findOpenVisitor(
+        baseUrl: String,
+        accessToken: String,
+        plate: String,
+    ): RepoResult<VisitorLookupResponse> = RepoResult.Failure("SERVICE_UNAVAILABLE", "Visitor lookup not implemented.")
+    suspend fun recordVisitorExit(
+        baseUrl: String,
+        accessToken: String,
+        request: VisitorExitRequest,
+    ): RepoResult<VisitorEntryDto> = RepoResult.Failure("SERVICE_UNAVAILABLE", "Visitor exit not implemented.")
+    suspend fun listOpenVisitors(
+        baseUrl: String,
+        accessToken: String,
+    ): RepoResult<VisitorListResponse> = RepoResult.Failure("SERVICE_UNAVAILABLE", "Visitor sync not implemented.")
 }
 
 private data class ApiErrorBody(val error: ApiErrorDetail?)
@@ -381,6 +400,85 @@ class RealGateRepository : GateRepository {
             RepoResult.Failure("NETWORK_ERROR", "Server unreachable. Pending events remain queued locally.")
         } catch (_: Exception) {
             RepoResult.Failure("SERVICE_UNAVAILABLE", "Event upload failed. Will retry automatically.")
+        }
+    }
+
+    override suspend fun recordVisitorEntry(
+        baseUrl: String,
+        accessToken: String,
+        request: VisitorEntryRequest,
+    ): RepoResult<VisitorEntryDto> {
+        return try {
+            val resp = ApiClient.apiFor(baseUrl).recordVisitorEntry("Bearer $accessToken", request)
+            val data = resp.body()?.data
+            if (resp.isSuccessful && data != null) RepoResult.Success(data)
+            else {
+                val (code, msg) = parseErrorCode(resp)
+                RepoResult.Failure(code, msg, httpStatus = resp.code(), authExpired = resp.code() == 401)
+            }
+        } catch (_: IOException) {
+            RepoResult.Failure("NETWORK_ERROR", "Offline — visitor entry saved locally and queued for sync.")
+        } catch (_: Exception) {
+            RepoResult.Failure("SERVICE_UNAVAILABLE", "Visitor entry sync failed. Saved locally.")
+        }
+    }
+
+    override suspend fun findOpenVisitor(
+        baseUrl: String,
+        accessToken: String,
+        plate: String,
+    ): RepoResult<VisitorLookupResponse> {
+        return try {
+            val resp = ApiClient.apiFor(baseUrl).findOpenVisitor("Bearer $accessToken", plate)
+            val data = resp.body()?.data
+            if (resp.isSuccessful && data != null) RepoResult.Success(data)
+            else {
+                val (code, msg) = parseErrorCode(resp)
+                RepoResult.Failure(code, msg, httpStatus = resp.code(), authExpired = resp.code() == 401)
+            }
+        } catch (_: IOException) {
+            RepoResult.Failure("NETWORK_ERROR", "Server unreachable.")
+        } catch (_: Exception) {
+            RepoResult.Failure("SERVICE_UNAVAILABLE", "Visitor lookup failed.")
+        }
+    }
+
+    override suspend fun recordVisitorExit(
+        baseUrl: String,
+        accessToken: String,
+        request: VisitorExitRequest,
+    ): RepoResult<VisitorEntryDto> {
+        return try {
+            val resp = ApiClient.apiFor(baseUrl).recordVisitorExit("Bearer $accessToken", request)
+            val data = resp.body()?.data
+            if (resp.isSuccessful && data != null) RepoResult.Success(data)
+            else {
+                val (code, msg) = parseErrorCode(resp)
+                RepoResult.Failure(code, msg, httpStatus = resp.code(), authExpired = resp.code() == 401)
+            }
+        } catch (_: IOException) {
+            RepoResult.Failure("NETWORK_ERROR", "Offline — visitor exit saved locally and queued for sync.")
+        } catch (_: Exception) {
+            RepoResult.Failure("SERVICE_UNAVAILABLE", "Visitor exit sync failed. Saved locally.")
+        }
+    }
+
+    override suspend fun listOpenVisitors(
+        baseUrl: String,
+        accessToken: String,
+    ): RepoResult<VisitorListResponse> {
+        return try {
+            val resp = ApiClient.apiFor(baseUrl).listOpenVisitors("Bearer $accessToken")
+            val data = resp.body()?.data
+            if (resp.isSuccessful && data != null) RepoResult.Success(data)
+            else {
+                val (code, msg) = parseErrorCode(resp)
+                RepoResult.Failure(code, msg, httpStatus = resp.code(), authExpired = resp.code() == 401)
+            }
+        } catch (_: IOException) {
+            RepoResult.Failure("NETWORK_ERROR", "Server unreachable.")
+        } catch (_: Exception) {
+            RepoResult.Failure("SERVICE_UNAVAILABLE", "Visitor list sync failed.")
         }
     }
 }
