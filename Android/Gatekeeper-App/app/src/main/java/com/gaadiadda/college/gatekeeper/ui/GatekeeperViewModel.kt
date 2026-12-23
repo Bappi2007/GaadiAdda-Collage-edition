@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.gaadiadda.college.gatekeeper.BuildConfig
 import com.gaadiadda.college.gatekeeper.ble.ReaderStatus
 import com.gaadiadda.college.gatekeeper.data.GateDecisionRequest
+import com.gaadiadda.college.gatekeeper.data.GateHistoryEventDto
 import com.gaadiadda.college.gatekeeper.data.GateRepository
 import com.gaadiadda.college.gatekeeper.data.LinkCardRequest
 import com.gaadiadda.college.gatekeeper.data.LocalHistoryRecord
@@ -19,6 +20,8 @@ import com.gaadiadda.college.gatekeeper.data.StoredSession
 import com.gaadiadda.college.gatekeeper.data.SyncBatchOutcome
 import com.gaadiadda.college.gatekeeper.data.SyncState
 import com.gaadiadda.college.gatekeeper.data.local.GateVerificationDao
+import com.gaadiadda.college.gatekeeper.data.local.LocalEventHistoryRow
+import com.gaadiadda.college.gatekeeper.data.local.LocalVisitHistoryRow
 import com.gaadiadda.college.gatekeeper.data.local.PendingGateEventEntity
 import com.gaadiadda.college.gatekeeper.data.local.PendingSyncStatus
 import com.gaadiadda.college.gatekeeper.data.local.SyncLookupKeyStore
@@ -140,6 +143,7 @@ class GatekeeperViewModel(
                 is AutoSyncEngine.CycleResult.Success -> {
                     refreshOpenVisitors()
                     refreshRoomHistory()
+                    refreshCampusHistory()
                     _state.update {
                         it.copy(
                             syncBusy = false,
@@ -229,16 +233,61 @@ class GatekeeperViewModel(
             } else {
                 emptyList()
             }
+            val eventsWithOwners = dao.listAllPendingEventsWithOwners(100)
+            val allVisitsWithOwners = dao.listAllCampusVisitsWithOwners(100)
             val recent = dao.listRecentVisitors(100)
             val open = dao.listOpenVisitors(100)
             _state.update {
                 it.copy(
                     roomEvents = events,
+                    roomEventsWithOwners = eventsWithOwners,
+                    localVisitsHistory = allVisitsWithOwners,
                     recentVisitors = recent,
                     openVisitors = open,
                 )
             }
             syncEngine?.refreshStatusFromDb(_state.value.gateId, accountId)
+        }
+    }
+
+    fun refreshCampusHistory(allowAuthRetry: Boolean = true) {
+        val token = accessToken ?: return
+        val baseUrl = _state.value.apiBaseUrl
+        if (!networkAvailable) {
+            _state.update {
+                it.copy(
+                    campusHistoryLoading = false,
+                    campusHistoryError = null,
+                )
+            }
+            return
+        }
+        _state.update { it.copy(campusHistoryLoading = true, campusHistoryError = null) }
+        viewModelScope.launch {
+            when (val res = repository.fetchGateHistory(baseUrl, token, limit = 100)) {
+                is RepoResult.Success -> {
+                    _state.update {
+                        it.copy(
+                            campusHistory = res.data.items,
+                            campusHistoryLoading = false,
+                            campusHistoryError = null,
+                            apiOnline = true,
+                        )
+                    }
+                }
+                is RepoResult.Failure -> {
+                    if (res.authExpired && allowAuthRetry && tryRefreshToken()) {
+                        refreshCampusHistory(allowAuthRetry = false)
+                        return@launch
+                    }
+                    _state.update {
+                        it.copy(
+                            campusHistoryLoading = false,
+                            campusHistoryError = if (res.code == "NETWORK_ERROR") null else res.message,
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -572,6 +621,7 @@ class GatekeeperViewModel(
                     )
                 }
                 refreshRoomHistory()
+                refreshCampusHistory()
             }
             AppScreen.HOME, AppScreen.PLATE_CHECK -> {
                 refreshOpenVisitors()
@@ -653,6 +703,7 @@ class GatekeeperViewModel(
                     }
                     refreshOfflineCache(silent = true)
                     triggerIncrementalSync(manual = false)
+                    refreshCampusHistory()
                     onSessionReadyForSync?.invoke(baseUrl, data.accessToken)
                     onScheduleSync?.invoke()
                 }
@@ -678,6 +729,7 @@ class GatekeeperViewModel(
                     _state.update { it.copy(apiOnline = true, errorBanner = null, cacheStatus = loadCacheSummary()) }
                     refreshOfflineCache(silent = true)
                     triggerIncrementalSync(manual = false)
+                    refreshCampusHistory()
                     onSessionReadyForSync?.invoke(baseUrl, token)
                     onScheduleSync?.invoke()
                 }
@@ -1551,7 +1603,7 @@ class GatekeeperViewModel(
                         it.copy(
                             apiOnline = true,
                             syncBusy = false,
-                            syncBanner = "Synced: ${outcome.accepted} accepted, ${outcome.awaitingReview} awaiting review, ${outcome.conflicted} conflicted, ${outcome.rejected} rejected (${outcome.remainingPending} remaining).",
+                            syncBanner = "Synced: ${outcome.accepted} accepted, ${outcome.awaitingReview} awaiting review, ${outcome.rejected} rejected (${outcome.remainingPending} remaining).",
                             historySummary = loadHistorySummary(),
                         )
                     }

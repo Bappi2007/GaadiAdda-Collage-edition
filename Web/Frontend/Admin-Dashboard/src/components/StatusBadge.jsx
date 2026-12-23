@@ -21,6 +21,7 @@ const MAP = {
   MANUAL_EXCEPTION: { cls: "badge-warning", Icon: IconAlert, label: "MANUAL EXCEPTION" },
   FACULTY: { cls: "badge-accent", Icon: IconCheck, label: "FACULTY" },
   STUDENT: { cls: "badge-navy", Icon: IconCheck, label: "STUDENT" },
+  VISITOR: { cls: "badge-accent", Icon: IconVisit, label: "VISITOR" },
 };
 
 export function StatusBadge({ status }) {

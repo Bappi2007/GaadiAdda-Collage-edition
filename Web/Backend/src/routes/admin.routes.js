@@ -7,6 +7,7 @@ import { hashPassword } from "../utils/crypto.js";
 import { AppError, asyncHandler, sendData } from "../utils/errors.js";
 import { isUuid, isValidNonEmptyString, parseLimit } from "../utils/normalize.js";
 import { getCampusSyncPolicy } from "../utils/syncPolicy.js";
+import { fetchGateEventHistory } from "../utils/gateEventHistory.js";
 import { syncHub } from "../ws/syncHub.js";
 
 const router = express.Router();
@@ -217,84 +218,15 @@ router.get(
 router.get(
   "/gate-events",
   asyncHandler(async (req, res) => {
-    const limit = parseLimit(req.query.limit, 100);
-    const { direction, outcome, gateId } = req.query;
-    const pool = getPool();
-    const params = [req.auth.campusId, limit];
-    const clauses = ["ge.campus_id = $1"];
-
-    if (direction === "ENTRY" || direction === "EXIT") {
-      params.push(direction);
-      clauses.push(`ge.type = $${params.length}`);
-    }
-    if (["AUTHORIZED", "DENIED", "PROVISIONAL_ENTRY", "MANUAL_EXCEPTION"].includes(outcome)) {
-      params.push(outcome);
-      clauses.push(`ge.outcome = $${params.length}`);
-    }
-    if (typeof gateId === "string" && isUuid(gateId)) {
-      params.push(gateId);
-      clauses.push(`ge.gate_id = $${params.length}`);
-    }
-
-    const result = await pool.query(
-      `SELECT ge.id, ge.event_key, ge.type AS direction, ge.source,
-              ge.client_time, ge.received_at, ge.outcome, ge.reason_code,
-              g.id AS gate_id, g.name AS gate_name,
-              act.login AS operator_login,
-              ve.id AS vehicle_id, ve.plate_display, ve.type AS vehicle_type,
-              ve.exit_locked, ve.lock_version,
-              own.student_number AS owner_student_number,
-              own.full_name AS owner_full_name,
-              drv.student_number AS driver_student_number,
-              drv.full_name AS driver_full_name,
-              drv.department AS driver_department,
-              drv.branch AS driver_branch,
-              vi.id AS visit_id, vi.state AS visit_state,
-              vi.entered_at AS visit_entered_at, vi.exited_at AS visit_exited_at
-       FROM gate_events ge
-       JOIN gates g ON g.id = ge.gate_id
-       JOIN accounts act ON act.id = ge.actor_account_id
-       LEFT JOIN vehicles ve ON ve.id = ge.vehicle_id
-       LEFT JOIN students own ON own.id = ve.owner_student_id
-       LEFT JOIN rfid_cards rc ON rc.id = ge.card_id
-       LEFT JOIN students drv ON drv.id = rc.student_id
-       LEFT JOIN visits vi ON vi.id = ge.visit_id
-       WHERE ${clauses.join(" AND ")}
-       ORDER BY ge.received_at DESC
-       LIMIT $2`,
-      params
-    );
-
-    return sendData(res, {
-      items: result.rows.map((r) => ({
-        id: r.id,
-        eventKey: r.event_key,
-        direction: r.direction,
-        source: r.source,
-        clientTime: r.client_time,
-        receivedAt: r.received_at,
-        outcome: r.outcome,
-        reasonCode: r.reason_code,
-        gateId: r.gate_id,
-        gateName: r.gate_name,
-        operatorLogin: r.operator_login,
-        vehicleId: r.vehicle_id,
-        plateDisplay: r.plate_display,
-        vehicleType: r.vehicle_type,
-        exitLocked: r.exit_locked,
-        lockVersion: r.lock_version !== null ? Number(r.lock_version) : null,
-        ownerStudentNumber: r.owner_student_number,
-        ownerFullName: r.owner_full_name,
-        driverStudentNumber: r.driver_student_number,
-        driverFullName: r.driver_full_name,
-        driverDepartment: r.driver_department,
-        driverBranch: r.driver_branch,
-        visitId: r.visit_id,
-        visitState: r.visit_state,
-        visitEnteredAt: r.visit_entered_at,
-        visitExitedAt: r.visit_exited_at,
-      })),
+    const { direction, outcome, gateId, limit } = req.query;
+    const items = await fetchGateEventHistory(getPool(), {
+      campusId: req.auth.campusId,
+      limit,
+      direction,
+      outcome,
+      gateId,
     });
+    return sendData(res, { items });
   })
 );
 

@@ -4,6 +4,7 @@ import { getPool } from "../config/db.js";
 import { env } from "../config/env.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { writeAudit } from "../utils/audit.js";
+import { fetchGateEventHistory } from "../utils/gateEventHistory.js";
 import { syncHub } from "../ws/syncHub.js";
 import {
   canonicalizeUidHex,
@@ -827,6 +828,22 @@ router.post(
     }
 
     return sendData(res, { results });
+  })
+);
+
+// Mirrors the Admin Entry / Exit Log for authorized gatekeepers (all campus vehicles + owner names, no raw UIDs).
+router.get(
+  "/history",
+  asyncHandler(async (req, res) => {
+    const { direction, outcome, gateId, limit } = req.query;
+    const items = await fetchGateEventHistory(getPool(), {
+      campusId: req.auth.campusId,
+      limit,
+      direction,
+      outcome,
+      gateId,
+    });
+    return sendData(res, { items });
   })
 );
 

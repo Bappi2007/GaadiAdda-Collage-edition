@@ -6,6 +6,39 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 
+data class LocalVisitHistoryRow(
+    val id: String,
+    val plateDisplay: String,
+    val vehicleType: String?,
+    val ownerFullName: String?,
+    val ownerStudentNumber: String?,
+    val entryDriverName: String?,
+    val entryDriverNumber: String?,
+    val exitDriverName: String?,
+    val exitDriverNumber: String?,
+    val state: String,
+    val enteredAtIso: String,
+    val exitedAtIso: String?,
+    val entryGateId: String,
+    val exitGateId: String?,
+)
+
+data class LocalEventHistoryRow(
+    val eventId: String,
+    val plateDisplay: String,
+    val ownerFullName: String?,
+    val ownerStudentNumber: String?,
+    val driverFullName: String?,
+    val driverStudentNumber: String?,
+    val direction: String,
+    val mode: String,
+    val localDecision: String,
+    val localReasonCode: String,
+    val lastReasonCode: String?,
+    val syncStatus: String,
+    val occurredAtIso: String,
+)
+
 @Dao
 interface GateVerificationDao {
     // --- Sync Meta & Policy ---
@@ -411,4 +444,58 @@ interface GateVerificationDao {
 
     @Query("SELECT COUNT(*) FROM visitor_entries WHERE entrySyncStatus = 'PENDING' OR (state = 'CLOSED' AND exitSyncStatus = 'PENDING')")
     suspend fun countPendingVisitorSync(): Int
+
+    // --- All-Vehicles Campus History (Offline-First Joined with Owner Names) ---
+    @Query(
+        """
+        SELECT vi.id AS id,
+               ve.plateDisplay AS plateDisplay,
+               ve.type AS vehicleType,
+               own.fullName AS ownerFullName,
+               own.studentNumber AS ownerStudentNumber,
+               es.fullName AS entryDriverName,
+               es.studentNumber AS entryDriverNumber,
+               xs.fullName AS exitDriverName,
+               xs.studentNumber AS exitDriverNumber,
+               vi.state AS state,
+               vi.enteredAtIso AS enteredAtIso,
+               vi.exitedAtIso AS exitedAtIso,
+               vi.entryGateId AS entryGateId,
+               vi.exitGateId AS exitGateId
+        FROM visits vi
+        JOIN vehicles ve ON ve.id = vi.vehicleId
+        LEFT JOIN students own ON own.id = ve.ownerStudentId
+        LEFT JOIN students es ON es.id = vi.entryStudentId
+        LEFT JOIN students xs ON xs.id = vi.exitStudentId
+        WHERE vi.deletedAtIso IS NULL
+        ORDER BY COALESCE(vi.exitedAtIso, vi.enteredAtIso) DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun listAllCampusVisitsWithOwners(limit: Int = 100): List<LocalVisitHistoryRow>
+
+    @Query(
+        """
+        SELECT ev.eventId AS eventId,
+               ev.plateDisplay AS plateDisplay,
+               own.fullName AS ownerFullName,
+               own.studentNumber AS ownerStudentNumber,
+               drv.fullName AS driverFullName,
+               drv.studentNumber AS driverStudentNumber,
+               ev.direction AS direction,
+               ev.mode AS mode,
+               ev.localDecision AS localDecision,
+               ev.localReasonCode AS localReasonCode,
+               ev.lastReasonCode AS lastReasonCode,
+               ev.syncStatus AS syncStatus,
+               ev.occurredAtIso AS occurredAtIso
+        FROM pending_gate_events ev
+        LEFT JOIN vehicles ve ON ve.id = ev.vehicleId
+        LEFT JOIN students own ON own.id = ve.ownerStudentId
+        LEFT JOIN students drv ON drv.id = ev.studentId
+        ORDER BY ev.occurredAtIso DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun listAllPendingEventsWithOwners(limit: Int = 100): List<LocalEventHistoryRow>
 }

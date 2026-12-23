@@ -66,8 +66,11 @@ import com.gaadiadda.college.gatekeeper.ble.PairedBluetoothDevice
 import com.gaadiadda.college.gatekeeper.ble.ReaderConnectionState
 import com.gaadiadda.college.gatekeeper.ble.ReaderStatus
 import com.gaadiadda.college.gatekeeper.data.EligibleVehicle
+import com.gaadiadda.college.gatekeeper.data.GateHistoryEventDto
 import com.gaadiadda.college.gatekeeper.data.MinimalStudent
 import com.gaadiadda.college.gatekeeper.data.StudentLookup
+import com.gaadiadda.college.gatekeeper.data.local.LocalEventHistoryRow
+import com.gaadiadda.college.gatekeeper.data.local.LocalVisitHistoryRow
 import com.gaadiadda.college.gatekeeper.data.local.PendingGateEventEntity
 import com.gaadiadda.college.gatekeeper.data.local.VisitorEntryEntity
 import com.gaadiadda.college.gatekeeper.domain.AppScreen
@@ -154,6 +157,11 @@ data class GatekeeperScreenModel(
     val openVisitors: List<VisitorEntryEntity> = emptyList(),
     val recentVisitors: List<VisitorEntryEntity> = emptyList(),
     val roomEvents: List<PendingGateEventEntity> = emptyList(),
+    val roomEventsWithOwners: List<LocalEventHistoryRow> = emptyList(),
+    val localVisitsHistory: List<LocalVisitHistoryRow> = emptyList(),
+    val campusHistory: List<GateHistoryEventDto> = emptyList(),
+    val campusHistoryLoading: Boolean = false,
+    val campusHistoryError: String? = null,
     val plateCheckResult: PlateCheckResult? = null,
 ) {
     fun withLinkSearchFaculty(isFaculty: Boolean) = copy(
@@ -1870,9 +1878,12 @@ private fun HistorySyncScreen(
 ) {
     val sy = model.syncSnapshot
     val totalPending = sy.pendingCount + sy.failedCount + sy.pendingVisitorsCount
+    var directionFilter by rememberSaveable { mutableStateOf("ALL") }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val normalizedQuery = searchQuery.trim().lowercase()
 
     // Single authoritative Local-First Sync Engine card (strict 4-colour palette)
-    BrandCard(highlighted = !sy.initialSyncComplete || sy.conflictCount > 0 || sy.failedCount > 0, spacing = GaadiAddaSpacing.Sm) {
+    BrandCard(highlighted = !sy.initialSyncComplete || sy.failedCount > 0, spacing = GaadiAddaSpacing.Sm) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1909,13 +1920,9 @@ private fun HistorySyncScreen(
         DetailRow("Offline Entry", if (sy.offlineEntryEnabled) "ON (max ${sy.offlineEntryMaxAgeSeconds / 60}m)" else "OFF")
         DetailRow("Offline Exit", if (sy.offlineExitEnabled) "ON (max ${sy.offlineExitMaxAgeSeconds / 60}m)" else "DISABLED (Policy)")
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm)) {
-            MetricTile("Pending", sy.pendingCount.toString(), highlighted = sy.pendingCount > 0, modifier = Modifier.weight(1f))
+            MetricTile("Pending", (sy.pendingCount + sy.failedCount).toString(), highlighted = (sy.pendingCount + sy.failedCount) > 0, modifier = Modifier.weight(1f))
             MetricTile("Syncing", sy.syncingCount.toString(), modifier = Modifier.weight(1f))
             MetricTile("Synced", sy.syncedCount.toString(), modifier = Modifier.weight(1f))
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm)) {
-            MetricTile("Failed", sy.failedCount.toString(), highlighted = sy.failedCount > 0, modifier = Modifier.weight(1f))
-            MetricTile("Conflict", sy.conflictCount.toString(), highlighted = sy.conflictCount > 0, modifier = Modifier.weight(1f))
             MetricTile("Visitors", sy.pendingVisitorsCount.toString(), highlighted = sy.pendingVisitorsCount > 0, modifier = Modifier.weight(1f))
         }
         if (!model.syncBanner.isNullOrBlank()) {
@@ -1945,40 +1952,111 @@ private fun HistorySyncScreen(
         }
     }
 
-    // Conflict details highlighted up front when present
-    val conflicts = model.roomEvents.filter { it.syncStatus == "CONFLICT" || it.syncStatus == "FAILED" }
-    if (conflicts.isNotEmpty()) {
-        BannerCard(
-            title = "Sync Issues (${conflicts.size})",
-            body = conflicts.joinToString("\n") { ev ->
-                "${ev.direction} ${ev.plateDisplay}: ${ev.syncStatus} (${ev.lastReasonCode ?: ev.localReasonCode})"
-            },
-            iconRes = R.drawable.ic_status_alert,
-            highlighted = true,
+    // Search & Direction Filter for All Vehicles Entry / Exit Log
+    BrandCard(secondarySurface = true, padding = GaadiAddaSpacing.Md, spacing = GaadiAddaSpacing.Sm) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            label = { Text("Search plate, owner, driver or visitor") },
+            singleLine = true,
+            colors = brandTextFieldColors(),
+            modifier = Modifier.fillMaxWidth(),
         )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
+        ) {
+            listOf("ALL" to "All", "ENTRY" to "Entry", "EXIT" to "Exit").forEach { (key, label) ->
+                val active = directionFilter == key
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (active) GaadiAddaColors.Orange else GaadiAddaColors.White,
+                    border = BorderStroke(1.dp, if (active) GaadiAddaColors.Orange else GaadiAddaColors.Navy),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .clickable { directionFilter = key },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = GaadiAddaColors.Navy,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
     }
 
-    // Visitor Entries & Exits section (OCR manual non-student logs)
-    Text(
-        text = "Visitor Entries & Exits (${model.recentVisitors.size})",
-        style = MaterialTheme.typography.titleMedium,
-        color = GaadiAddaColors.Navy,
-        modifier = Modifier.padding(top = GaadiAddaSpacing.Xs),
-    )
-    if (model.recentVisitors.isEmpty()) {
-        BrandCard(secondarySurface = true, padding = GaadiAddaSpacing.Md) {
-            Text(
-                text = "No visitor entries recorded on this device yet.",
-                style = MaterialTheme.typography.bodySmall,
-                color = GaadiAddaColors.Navy,
-            )
+    // Unsynced local events waiting to upload (shown with owner name immediately)
+    val serverEventKeys = remember(model.campusHistory) {
+        model.campusHistory.mapNotNull { it.eventKey }.toSet()
+    }
+    val unsyncedLocalEvents = model.roomEventsWithOwners.filter { ev ->
+        (ev.syncStatus == "PENDING" || ev.syncStatus == "SYNCING" || ev.syncStatus == "FAILED") &&
+            ev.eventId !in serverEventKeys &&
+            (directionFilter == "ALL" || ev.direction == directionFilter) &&
+            (normalizedQuery.isEmpty() || listOfNotNull(
+                ev.plateDisplay,
+                ev.ownerFullName,
+                ev.ownerStudentNumber,
+                ev.driverFullName,
+                ev.driverStudentNumber,
+            ).any { it.lowercase().contains(normalizedQuery) })
+    }
+    val unsyncedVisitors = model.recentVisitors.filter { v ->
+        val pendingEntry = v.entrySyncStatus == "PENDING" && v.entryEventId !in serverEventKeys
+        val pendingExit = v.state == "CLOSED" && v.exitSyncStatus == "PENDING" &&
+            (v.exitEventId == null || v.exitEventId !in serverEventKeys)
+        (pendingEntry || pendingExit) &&
+            (directionFilter == "ALL" || (directionFilter == "EXIT" && pendingExit) || (directionFilter == "ENTRY" && pendingEntry)) &&
+            (normalizedQuery.isEmpty() || v.plateDisplay.lowercase().contains(normalizedQuery) || v.visitorName.lowercase().contains(normalizedQuery))
+    }
+
+    if (unsyncedLocalEvents.isNotEmpty() || unsyncedVisitors.isNotEmpty()) {
+        Text(
+            text = "Pending Upload (${unsyncedLocalEvents.size + unsyncedVisitors.size})",
+            style = MaterialTheme.typography.titleMedium,
+            color = GaadiAddaColors.Navy,
+            modifier = Modifier.padding(top = GaadiAddaSpacing.Xs),
+        )
+        unsyncedLocalEvents.forEach { ev ->
+            val ownerLabel = when {
+                !ev.ownerFullName.isNullOrBlank() && !ev.ownerStudentNumber.isNullOrBlank() ->
+                    "${ev.ownerFullName} (${ev.ownerStudentNumber})"
+                !ev.ownerFullName.isNullOrBlank() -> ev.ownerFullName
+                else -> "Registered Owner"
+            }
+            BrandCard(highlighted = true, padding = GaadiAddaSpacing.Md, spacing = GaadiAddaSpacing.Sm) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlateDisplayBadge(
+                        plate = ev.plateDisplay,
+                        large = false,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StatusPill(label = ev.direction, tone = PillTone.NAVY_SOLID)
+                        StatusPill(label = "PENDING", tone = PillTone.ORANGE_ACCENT)
+                    }
+                }
+                DetailRow("Owner", ownerLabel)
+                if (!ev.driverFullName.isNullOrBlank() && ev.driverFullName != ev.ownerFullName) {
+                    DetailRow("Driver", "${ev.driverFullName} (${ev.driverStudentNumber ?: "—"})")
+                }
+                DetailRow("Decision", "${ev.localDecision} • ${ev.mode}")
+                DetailRow("Time", formatIst(ev.occurredAtIso))
+            }
         }
-    } else {
-        model.recentVisitors.forEach { v ->
+        unsyncedVisitors.forEach { v ->
             val isOpen = v.state == "OPEN"
-            val syncPending = v.entrySyncStatus == "PENDING" || (v.state == "CLOSED" && v.exitSyncStatus == "PENDING")
             BrandCard(
-                highlighted = syncPending,
+                highlighted = true,
                 padding = GaadiAddaSpacing.Md,
                 spacing = GaadiAddaSpacing.Sm,
                 modifier = if (isOpen) Modifier.clickable { onSelectOpenVisitorForExit(v) } else Modifier,
@@ -1994,17 +2072,11 @@ private fun HistorySyncScreen(
                         modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        StatusPill(
-                            label = if (isOpen) "OPEN" else "CLOSED",
-                            tone = if (isOpen) PillTone.ORANGE_ACCENT else PillTone.OUTLINED_LIGHT,
-                        )
-                        StatusPill(
-                            label = if (syncPending) "PENDING" else if (v.entrySyncStatus == "CONFLICT" || v.exitSyncStatus == "CONFLICT") "CONFLICT" else "SYNCED",
-                            tone = if (syncPending) PillTone.ORANGE_ACCENT else PillTone.NAVY_SOLID,
-                        )
+                        StatusPill(label = "VISITOR", tone = PillTone.OUTLINED_LIGHT)
+                        StatusPill(label = "PENDING", tone = PillTone.ORANGE_ACCENT)
                     }
                 }
-                DetailRow("Visitor Name", v.visitorName)
+                DetailRow("Owner / Visitor", v.visitorName)
                 DetailRow("Entered", formatIst(v.enteredAtIso))
                 if (!v.exitedAtIso.isNullOrBlank()) {
                     DetailRow("Exited", formatIst(v.exitedAtIso))
@@ -2013,63 +2085,245 @@ private fun HistorySyncScreen(
         }
     }
 
-    // Student & Faculty Gate Activity directly from Room pending_gate_events (authoritative!)
+    // All Campus Entry & Exit Log (mirrors Admin Dashboard Entry / Exit Log)
+    val openVisitorById = remember(model.openVisitors) {
+        model.openVisitors.associateBy { it.id }
+    }
+    val filteredServerHistory = model.campusHistory.filter { row ->
+        (directionFilter == "ALL" || row.direction == directionFilter) &&
+            (normalizedQuery.isEmpty() || listOfNotNull(
+                row.plateDisplay,
+                row.ownerFullName,
+                row.ownerStudentNumber,
+                row.driverFullName,
+                row.driverStudentNumber,
+                row.gateName,
+            ).any { it.lowercase().contains(normalizedQuery) })
+    }
+
+    val usingServerLog = model.campusHistory.isNotEmpty()
     Text(
-        text = "Student & Faculty Gate Activity (${model.roomEvents.size})",
+        text = if (usingServerLog) {
+            "All Vehicles Entry & Exit Log (${filteredServerHistory.size})"
+        } else {
+            "All Vehicles Entry & Exit Log (Cached)"
+        },
         style = MaterialTheme.typography.titleMedium,
         color = GaadiAddaColors.Navy,
         modifier = Modifier.padding(top = GaadiAddaSpacing.Xs),
     )
 
-    if (model.roomEvents.isEmpty()) {
-        BrandCard(secondarySurface = true, padding = GaadiAddaSpacing.Xl) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
+    if (model.campusHistoryLoading && model.campusHistory.isEmpty()) {
+        BrandCard(secondarySurface = true, padding = GaadiAddaSpacing.Md) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
             ) {
-                IconCircleBadge(
-                    iconRes = R.drawable.ic_nav_history,
-                    size = 48.dp,
-                    iconSize = 24.dp,
-                )
-                Text(
-                    text = "No Device-Local Records Yet",
-                    style = MaterialTheme.typography.titleMedium,
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
                     color = GaadiAddaColors.Navy,
+                    strokeWidth = 2.dp,
                 )
                 Text(
-                    text = "Student and faculty gate decisions recorded on this device will appear here.",
+                    text = "Loading campus entry & exit log…",
                     style = MaterialTheme.typography.bodySmall,
                     color = GaadiAddaColors.Navy,
-                    textAlign = TextAlign.Center,
                 )
             }
         }
-    } else {
-        model.roomEvents.forEach { ev ->
-            val isIssue = ev.syncStatus in setOf("PENDING", "FAILED", "CONFLICT")
-            BrandCard(highlighted = ev.syncStatus in setOf("CONFLICT", "FAILED"), padding = GaadiAddaSpacing.Md, spacing = GaadiAddaSpacing.Sm) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+    }
+    if (!model.campusHistoryError.isNullOrBlank()) {
+        BannerCard(
+            title = "Using local cache",
+            body = model.campusHistoryError,
+            iconRes = R.drawable.ic_status_alert,
+            highlighted = false,
+        )
+    }
+
+    if (usingServerLog) {
+        if (filteredServerHistory.isEmpty()) {
+            BrandCard(secondarySurface = true, padding = GaadiAddaSpacing.Md) {
+                Text(
+                    text = "No entries or exits match your filter.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GaadiAddaColors.Navy,
+                )
+            }
+        } else {
+            filteredServerHistory.forEach { ev ->
+                val isVisitor = ev.driverStudentNumber == "VISITOR" || ev.vehicleType == "VISITOR"
+                val ownerLabel = when {
+                    isVisitor -> "${ev.ownerFullName ?: ev.driverFullName ?: "Visitor"} (Visitor)"
+                    !ev.ownerFullName.isNullOrBlank() && !ev.ownerStudentNumber.isNullOrBlank() ->
+                        "${ev.ownerFullName} (${ev.ownerStudentNumber})"
+                    !ev.ownerFullName.isNullOrBlank() -> ev.ownerFullName
+                    !ev.driverFullName.isNullOrBlank() -> ev.driverFullName
+                    else -> "Unknown Owner"
+                }
+                val openVisitor = if (isVisitor && ev.visitState == "OPEN" && !ev.eventKey.isNullOrBlank()) {
+                    model.openVisitors.firstOrNull { it.entryEventId == ev.eventKey }
+                        ?: ev.plateDisplay?.let { p -> openVisitorById.values.firstOrNull { it.plateDisplay == p } }
+                } else null
+
+                BrandCard(
+                    highlighted = ev.outcome == "DENIED",
+                    padding = GaadiAddaSpacing.Md,
+                    spacing = GaadiAddaSpacing.Sm,
+                    modifier = if (openVisitor != null) Modifier.clickable { onSelectOpenVisitorForExit(openVisitor) } else Modifier,
                 ) {
-                    PlateDisplayBadge(
-                        plate = ev.plateDisplay,
-                        large = false,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .padding(end = 8.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PlateDisplayBadge(
+                            plate = ev.plateDisplay ?: "—",
+                            large = false,
+                            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StatusPill(
+                                label = ev.direction,
+                                tone = if (ev.direction == "ENTRY") PillTone.NAVY_SOLID else PillTone.ORANGE_ACCENT,
+                            )
+                            StatusPill(
+                                label = if (isVisitor) "VISITOR" else ev.outcome,
+                                tone = when {
+                                    ev.outcome == "DENIED" -> PillTone.ORANGE_ACCENT
+                                    isVisitor -> PillTone.OUTLINED_LIGHT
+                                    else -> PillTone.OUTLINED_LIGHT
+                                },
+                            )
+                        }
+                    }
+                    DetailRow("Owner", ownerLabel)
+                    if (!isVisitor && !ev.driverFullName.isNullOrBlank() && ev.driverFullName != ev.ownerFullName) {
+                        DetailRow("Driver", "${ev.driverFullName} (${ev.driverStudentNumber ?: "—"})")
+                    }
+                    DetailRow(
+                        "Gate / Operator",
+                        listOfNotNull(ev.gateName, ev.operatorLogin).joinToString(" • ").ifBlank { "—" },
                     )
-                    StatusPill(
-                        label = ev.syncStatus,
-                        tone = if (isIssue) PillTone.ORANGE_ACCENT else PillTone.OUTLINED_LIGHT,
+                    if (!ev.reasonCode.isNullOrBlank() && ev.reasonCode != "OK" && ev.reasonCode != "VISITOR_MANUAL") {
+                        DetailRow("Reason", ev.reasonCode, maxLines = 2)
+                    }
+                    DetailRow("Time", formatIst(ev.receivedAt))
+                }
+            }
+        }
+    } else {
+        // Offline-first fallback: show ALL cached campus visits + visitor entries with owner names!
+        val offlineEntries = buildList {
+            for (v in model.localVisitsHistory) {
+                val ownerLabel = when {
+                    !v.ownerFullName.isNullOrBlank() && !v.ownerStudentNumber.isNullOrBlank() ->
+                        "${v.ownerFullName} (${v.ownerStudentNumber})"
+                    !v.ownerFullName.isNullOrBlank() -> v.ownerFullName
+                    else -> "Registered Owner"
+                }
+                if (directionFilter == "ALL" || directionFilter == "ENTRY") {
+                    add(
+                        Triple(
+                            v.enteredAtIso,
+                            v.plateDisplay to ownerLabel,
+                            Triple("ENTRY", if (v.entryDriverName != null && v.entryDriverName != v.ownerFullName) "${v.entryDriverName} (${v.entryDriverNumber ?: "—"})" else null, "STUDENT/FACULTY"),
+                        )
                     )
                 }
-                DetailRow("Action / Decision", "${ev.direction} • ${ev.localDecision} (${ev.mode})")
-                DetailRow("Reason", ev.lastReasonCode ?: ev.localReasonCode, maxLines = 2)
-                DetailRow("Time", formatIst(ev.occurredAtIso))
+                if (v.exitedAtIso != null && (directionFilter == "ALL" || directionFilter == "EXIT")) {
+                    add(
+                        Triple(
+                            v.exitedAtIso,
+                            v.plateDisplay to ownerLabel,
+                            Triple("EXIT", if (v.exitDriverName != null && v.exitDriverName != v.ownerFullName) "${v.exitDriverName} (${v.exitDriverNumber ?: "—"})" else null, "STUDENT/FACULTY"),
+                        )
+                    )
+                }
+            }
+            for (vis in model.recentVisitors) {
+                if (directionFilter == "ALL" || directionFilter == "ENTRY") {
+                    add(
+                        Triple(
+                            vis.enteredAtIso,
+                            vis.plateDisplay to "${vis.visitorName} (Visitor)",
+                            Triple("ENTRY", null, "VISITOR"),
+                        )
+                    )
+                }
+                if (vis.exitedAtIso != null && (directionFilter == "ALL" || directionFilter == "EXIT")) {
+                    add(
+                        Triple(
+                            vis.exitedAtIso,
+                            vis.plateDisplay to "${vis.visitorName} (Visitor)",
+                            Triple("EXIT", null, "VISITOR"),
+                        )
+                    )
+                }
+            }
+        }.filter { (_, plateOwner, _) ->
+            normalizedQuery.isEmpty() ||
+                plateOwner.first.lowercase().contains(normalizedQuery) ||
+                plateOwner.second.lowercase().contains(normalizedQuery)
+        }.sortedByDescending { it.first }
+
+        if (offlineEntries.isEmpty()) {
+            BrandCard(secondarySurface = true, padding = GaadiAddaSpacing.Xl) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(GaadiAddaSpacing.Sm),
+                ) {
+                    IconCircleBadge(
+                        iconRes = R.drawable.ic_nav_history,
+                        size = 48.dp,
+                        iconSize = 24.dp,
+                    )
+                    Text(
+                        text = "No Vehicle History Yet",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = GaadiAddaColors.Navy,
+                    )
+                    Text(
+                        text = "Tap Sync Now to download the campus Entry / Exit Log.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = GaadiAddaColors.Navy,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        } else {
+            offlineEntries.forEach { (timeIso, plateOwner, meta) ->
+                val (dir, driverLabel, kind) = meta
+                val isVisitor = kind == "VISITOR"
+                BrandCard(padding = GaadiAddaSpacing.Md, spacing = GaadiAddaSpacing.Sm) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PlateDisplayBadge(
+                            plate = plateOwner.first,
+                            large = false,
+                            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StatusPill(
+                                label = dir,
+                                tone = if (dir == "ENTRY") PillTone.NAVY_SOLID else PillTone.ORANGE_ACCENT,
+                            )
+                            StatusPill(
+                                label = if (isVisitor) "VISITOR" else "SYNCED",
+                                tone = if (isVisitor) PillTone.OUTLINED_LIGHT else PillTone.OUTLINED_LIGHT,
+                            )
+                        }
+                    }
+                    DetailRow("Owner", plateOwner.second)
+                    if (!driverLabel.isNullOrBlank()) {
+                        DetailRow("Driver", driverLabel)
+                    }
+                    DetailRow("Time", formatIst(timeIso))
+                }
             }
         }
     }

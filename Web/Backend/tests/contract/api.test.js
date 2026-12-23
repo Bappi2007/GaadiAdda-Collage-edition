@@ -983,9 +983,23 @@ describe("GaadiAdda College Edition M1/M2 contract tests", () => {
     assert.equal(exitAgain.status, 404);
     assert.equal(exitAgain.json.error.code, "NO_ACTIVE_VISIT");
 
-    // 8. Admin can audit visitor history
+    // 8. Admin can audit visitor history AND see visitor entries/exits in the main Entry/Exit Log
     const adminList = await api("/api/v1/admin/visitors?limit=20", { token: adminToken });
     assert.equal(adminList.status, 200);
     assert.ok(adminList.json.data.items.some((v) => v.plateNormalized === visPlate && v.state === "CLOSED"));
+
+    const gateEvents = await api("/api/v1/admin/gate-events?limit=50", { token: adminToken });
+    assert.equal(gateEvents.status, 200);
+    assert.ok(gateEvents.json.data.items.some((e) => e.plateDisplay.replace(/\s/g, "") === visPlate && e.direction === "ENTRY" && e.driverStudentNumber === "VISITOR"));
+    assert.ok(gateEvents.json.data.items.some((e) => e.plateDisplay.replace(/\s/g, "") === visPlate && e.direction === "EXIT" && e.driverStudentNumber === "VISITOR"));
+
+    // 9. Gatekeeper history endpoint mirrors Admin Entry/Exit Log with owner names
+    const gkHistory = await api("/api/v1/gate/history?limit=50", { token: gkToken });
+    assert.equal(gkHistory.status, 200);
+    assert.ok(gkHistory.json.data.items.some((e) => e.plateDisplay.replace(/\s/g, "") === visPlate && e.direction === "ENTRY" && e.ownerFullName === "Guest Lecturer Synthetic"));
+    assert.ok(gkHistory.json.data.items.some((e) => e.plateDisplay.replace(/\s/g, "") === visPlate && e.direction === "EXIT" && e.ownerFullName === "Guest Lecturer Synthetic"));
+    assert.ok(gkHistory.json.data.items.some((e) => e.driverStudentNumber !== "VISITOR" && Boolean(e.ownerFullName)));
+    const studentDeniedHistory = await api("/api/v1/gate/history?limit=10", { token: ownerToken });
+    assert.equal(studentDeniedHistory.status, 403);
   });
 });

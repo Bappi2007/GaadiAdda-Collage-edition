@@ -47,6 +47,7 @@ const REASON_LABELS = {
   VEHICLE_NOT_ACTIVE: "Vehicle inactive",
   GATE_NOT_ASSIGNED: "Gate not assigned",
   DEVICE_REVOKED: "Device revoked",
+  VISITOR_MANUAL: "Visitor manual OCR entry/exit",
 };
 
 function exportGateEventsCsv(rows) {

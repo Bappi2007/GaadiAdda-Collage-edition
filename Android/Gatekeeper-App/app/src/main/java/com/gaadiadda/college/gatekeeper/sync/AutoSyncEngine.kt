@@ -175,7 +175,7 @@ class AutoSyncEngine(
             val uploadedCount = (uploaded as RepoResult.Success).data
 
             // 1b. Best-effort sync of separate manual visitor entries & exits (never blocks student/faculty sync).
-            syncVisitorsInternal(baseUrl, accessToken, operatorAccountId, gateId)
+            syncVisitorsInternal(baseUrl, accessToken, operatorAccountId, gateId, deviceId)
 
             // 2. Run initial full sync OR fast incremental delta sync.
             val pullRes = if ((needInitial || needKey) && forceFullIfIncomplete) {
@@ -339,6 +339,7 @@ class AutoSyncEngine(
         accessToken: String,
         operatorAccountId: String,
         gateId: String,
+        deviceId: String,
     ) {
         val pendingEntries = dao.fetchPendingVisitorEntries()
         for (v in pendingEntries) {
@@ -376,7 +377,7 @@ class AutoSyncEngine(
                     entryId = null,
                     plate = v.plateDisplay,
                     gateId = v.exitGateId ?: gateId,
-                    deviceId = v.exitDeviceId ?: "",
+                    deviceId = v.exitDeviceId?.takeIf { it.isNotBlank() } ?: deviceId,
                     occurredAt = v.exitedAtIso ?: Instant.ofEpochMilli(clockWallMs()).toString(),
                 ),
             )

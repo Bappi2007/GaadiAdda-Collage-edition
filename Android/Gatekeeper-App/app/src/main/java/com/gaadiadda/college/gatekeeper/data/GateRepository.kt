@@ -58,6 +58,11 @@ interface GateRepository {
         baseUrl: String,
         accessToken: String,
     ): RepoResult<VisitorListResponse> = RepoResult.Failure("SERVICE_UNAVAILABLE", "Visitor sync not implemented.")
+    suspend fun fetchGateHistory(
+        baseUrl: String,
+        accessToken: String,
+        limit: Int = 100,
+    ): RepoResult<GateHistoryResponse> = RepoResult.Failure("SERVICE_UNAVAILABLE", "Gate history not implemented.")
 }
 
 private data class ApiErrorBody(val error: ApiErrorDetail?)
@@ -479,6 +484,26 @@ class RealGateRepository : GateRepository {
             RepoResult.Failure("NETWORK_ERROR", "Server unreachable.")
         } catch (_: Exception) {
             RepoResult.Failure("SERVICE_UNAVAILABLE", "Visitor list sync failed.")
+        }
+    }
+
+    override suspend fun fetchGateHistory(
+        baseUrl: String,
+        accessToken: String,
+        limit: Int,
+    ): RepoResult<GateHistoryResponse> {
+        return try {
+            val resp = ApiClient.apiFor(baseUrl).fetchGateHistory("Bearer $accessToken", limit)
+            val data = resp.body()?.data
+            if (resp.isSuccessful && data != null) RepoResult.Success(data)
+            else {
+                val (code, msg) = parseErrorCode(resp)
+                RepoResult.Failure(code, msg, httpStatus = resp.code(), authExpired = resp.code() == 401)
+            }
+        } catch (_: IOException) {
+            RepoResult.Failure("NETWORK_ERROR", "Offline — showing cached local history.")
+        } catch (_: Exception) {
+            RepoResult.Failure("SERVICE_UNAVAILABLE", "Could not load campus entry/exit log.")
         }
     }
 }

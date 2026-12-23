@@ -153,6 +153,30 @@ data class OfflineSyncResult(
 )
 data class OfflineSyncBatchResponse(val results: List<OfflineSyncResult>)
 
+data class GateHistoryEventDto(
+    val id: String,
+    val eventKey: String?,
+    val direction: String,
+    val source: String?,
+    val receivedAt: String,
+    val outcome: String,
+    val reasonCode: String?,
+    val gateId: String?,
+    val gateName: String?,
+    val operatorLogin: String?,
+    val plateDisplay: String?,
+    val vehicleType: String?,
+    val ownerStudentNumber: String?,
+    val ownerFullName: String?,
+    val driverStudentNumber: String?,
+    val driverFullName: String?,
+    val visitState: String?,
+    val visitEnteredAt: String?,
+    val visitExitedAt: String?,
+)
+
+data class GateHistoryResponse(val items: List<GateHistoryEventDto>)
+
 interface GatekeeperApi {
     @POST("api/v1/auth/login")
     suspend fun login(@Body body: LoginRequest): Response<ApiEnvelope<LoginResponse>>
@@ -251,4 +275,10 @@ interface GatekeeperApi {
     suspend fun listOpenVisitors(
         @Header("Authorization") bearer: String,
     ): Response<ApiEnvelope<VisitorListResponse>>
+
+    @GET("api/v1/gate/history")
+    suspend fun fetchGateHistory(
+        @Header("Authorization") bearer: String,
+        @Query("limit") limit: Int = 100,
+    ): Response<ApiEnvelope<GateHistoryResponse>>
 }
