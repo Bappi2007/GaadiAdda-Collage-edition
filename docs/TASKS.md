@@ -12,3 +12,7 @@ Status updated 2026-12-19. The operator reports HC-05 connectivity with missing 
 | M7 | Team | limited pilot, support and rollback readiness | NOT STARTED (requires M6 exit & college approval) |
 
 Do not deploy against `production`, import real student data, or enable manual offline exits without sign-off.
+
+## 2026-12-23 documentation
+
+Completed the root README setup and verification guide. See the [integration handoff](handoffs/integration.md) for results and remaining device checks.

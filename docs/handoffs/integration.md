@@ -18,3 +18,7 @@
   - Branch `feat/m0-m1-bootstrap` kept separate from `main`.
 - Blockers: Pilot decisions in `docs/DECISIONS.md`, Android SDK/Gradle, ESP32 toolchain & reader specs, live browser QA (T22), backup/restore drill (T24), physical hardware test (T25).
 - Next action: Commit & PR `feat/m0-m1-bootstrap`, run interactive web QA (T22), and resolve open pilot decisions before M6 staging/pilot.
+
+## 2026-12-23 README refresh
+
+Updated README.md, docs/TASKS.md and this handoff. No migration, environment, endpoint or application changes. npm run build passed, npm test passed 16/16 on dev, and python Hardware/ESP32-RFID/tests/test_ble_frame_v1.py passed 4/4. Local README paths resolve. No lint script. Fresh database setup was not exercised. Gradle unavailable locally. Next, verify HC-05 scan delivery on a phone and resolve campus scope and reader decisions before pilot use.
