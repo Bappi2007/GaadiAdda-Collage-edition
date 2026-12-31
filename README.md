@@ -4,6 +4,16 @@ GaadiAdda helps campus gatekeepers check whether a student can bring a vehicle i
 
 **Development status** • The web apps, API and database can run together with synthetic data. The Android client includes reader integrations. Physical scan delivery and campus procedures still need verification before a pilot.
 
+<p align="left">
+  <a href="https://github.com/Bappi2007/GaadiAdda-Collage-edition/releases/latest/download/GaadiAdda-Gatekeeper.apk">
+    <img src="https://img.shields.io/badge/Download_Gatekeeper_App-Android_APK-082B68?style=for-the-badge&logo=android&logoColor=FF6900" alt="Download Gatekeeper Android App (APK)" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/Bappi2007/GaadiAdda-Collage-edition/releases">
+    <img src="https://img.shields.io/badge/All_Releases-View_History-FF6900?style=for-the-badge&labelColor=082B68" alt="View All Releases" />
+  </a>
+</p>
+
 ## Run the web stack
 
 Use Node.js 22.13+ with npm and an isolated PostgreSQL database that supports the pgcrypto extension. Run these commands from the repository root. Each web package has its own lockfile.
@@ -59,7 +69,11 @@ Both React apps use Vite to proxy `/api` and `/health` to port 3000. Leave `VITE
 
 ## Android and card readers
 
-The [gatekeeper app](Android/Gatekeeper-App/) uses Kotlin, Jetpack Compose, Room and Retrofit. It supports Android API 26 and later. Match the [Android workflow](.github/workflows/android-apk.yml) with JDK 17, Gradle 8.10.2 and Android SDK 35.
+[![Download Gatekeeper APK](https://img.shields.io/badge/Download_APK-GaadiAdda_Gatekeeper-082B68?style=for-the-badge&logo=android&logoColor=FF6900)](https://github.com/Bappi2007/GaadiAdda-Collage-edition/releases/latest/download/GaadiAdda-Gatekeeper.apk)
+
+Download the latest **Gatekeeper Android App** directly from [GitHub Releases](https://github.com/Bappi2007/GaadiAdda-Collage-edition/releases/latest) (Android 8.0 / API 26+). Signed CI builds share the same application ID and keystore, so new releases install as **in-place updates** without uninstalling.
+
+The [gatekeeper app](Android/Gatekeeper-App/) uses Kotlin, Jetpack Compose, Room (SQLCipher) and Retrofit. It supports Android API 26 and later. Match the [Android workflow](.github/workflows/android-apk.yml) with JDK 17, Gradle 8.10.2 and Android SDK 35.
 
 The default API URL points to a hosted service. To test against your own environment, replace the example below with an HTTPS origin reachable from the phone. Keep the trailing slash.
 
@@ -69,7 +83,7 @@ gradle testDebugUnitTest
 gradle assembleDebug -PapiBaseUrl=https://dev.example.org/
 ```
 
-The app includes HC-05 Bluetooth Classic serial and ESP32 BLE GATT clients. A successful HC-05 connection still needs an end-to-end scan check. The [ESP32 directory](Hardware/ESP32-RFID/) contains a C frame codec, reader interface and mock driver. Confirm the board, reader, wiring and card protocol before connecting hardware. See [Android](docs/ANDROID.md) and [hardware](docs/HARDWARE.md).
+The app includes HC-05 Bluetooth Classic serial and ESP32 BLE GATT clients. See the [ESP8266 RC522 + HC-05 bridge](Hardware/ESP8266-RC522-HC05/README.md) for the verified `D1`/`D2` (`9600` baud) wiring and sketch. The [ESP32 directory](Hardware/ESP32-RFID/) contains a C frame codec, reader interface and mock driver. Confirm the board, reader, wiring and card protocol before connecting hardware. See [Android](docs/ANDROID.md) and [hardware](docs/HARDWARE.md).
 
 ## Gate policy and pilot limits
 

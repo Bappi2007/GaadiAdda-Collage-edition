@@ -6,11 +6,16 @@ on:
     paths:
       - "Android/Gatekeeper-App/**"
       - ".github/workflows/android-apk.yml"
+    tags:
+      - "v*"
   pull_request:
     paths:
       - "Android/Gatekeeper-App/**"
       - ".github/workflows/android-apk.yml"
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -26,6 +31,20 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Resolve version name & release tag
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+          else
+            TAG="gatekeeper-v0.1.${{ github.run_number }}"
+            VERSION_NAME="0.1.${{ github.run_number }}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -63,7 +82,7 @@ jobs:
         run: |
           gradle --no-daemon assembleRelease \
             -PversionCode=${{ github.run_number }} \
-            -PversionName=0.1.${{ github.run_number }} \
+            -PversionName=${{ steps.meta.outputs.version_name }} \
             -PapiBaseUrl="${{ env.API_BASE_URL }}"
 
       - name: Build debug APK (signing secrets not configured yet)
@@ -72,18 +91,29 @@ jobs:
           echo "::notice::GA_KEYSTORE_BASE64 secret not set — building unsigned/debug APK. Add signing secrets for in-place release updates without uninstall."
           gradle --no-daemon assembleDebug \
             -PversionCode=${{ github.run_number }} \
-            -PversionName=0.1.${{ github.run_number }} \
+            -PversionName=${{ steps.meta.outputs.version_name }} \
             -PapiBaseUrl="${{ env.API_BASE_URL }}"
 
       - name: Clean up temporary keystore
         if: always() && env.HAS_RELEASE_KEY == 'true'
         run: rm -f "$RUNNER_TEMP/gaadiadda-release.jks"
 
+      - name: Stage stable APK filename for GitHub Release
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-apk"
+          if [ "$HAS_RELEASE_KEY" = "true" ]; then
+            cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/release-apk/GaadiAdda-Gatekeeper.apk"
+          else
+            cp app/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/release-apk/GaadiAdda-Gatekeeper.apk"
+          fi
+          ls -lh "$RUNNER_TEMP/release-apk/GaadiAdda-Gatekeeper.apk"
+
       - name: Upload Release APK artifact
         if: env.HAS_RELEASE_KEY == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: gaadiadda-gatekeeper-release-v0.1.${{ github.run_number }}
+          name: gaadiadda-gatekeeper-release-v${{ steps.meta.outputs.version_name }}
           path: Android/Gatekeeper-App/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
@@ -91,6 +121,26 @@ jobs:
         if: env.HAS_RELEASE_KEY != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: gaadiadda-gatekeeper-debug-v0.1.${{ github.run_number }}
+          name: gaadiadda-gatekeeper-debug-v${{ steps.meta.outputs.version_name }}
           path: Android/Gatekeeper-App/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish GitHub Release with Gatekeeper APK
+        if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "GaadiAdda Gatekeeper Android v${{ steps.meta.outputs.version_name }}"
+          make_latest: "true"
+          generate_release_notes: true
+          body: |
+            ## GaadiAdda College Edition — Gatekeeper Android App
+
+            **Direct APK Download:** `GaadiAdda-Gatekeeper.apk` (attached below)
+
+            - **Minimum Android:** Android 8.0 (API 26+)
+            - **Build type:** ${{ env.HAS_RELEASE_KEY == 'true' && 'Signed Release (supports in-place updates without uninstall)' || 'Debug APK (configure release keystore secrets for in-place updates)' }}
+            - **Default API:** `${{ env.API_BASE_URL }}`
+            - **Version Code:** `${{ github.run_number }}`
+            - **Readers supported:** HC-05 Classic Bluetooth SPP (ESP8266 + RC522) and ESP32 BLE GATT
+          files: ${{ runner.temp }}/release-apk/GaadiAdda-Gatekeeper.apk
